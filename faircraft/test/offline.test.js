@@ -34,9 +34,9 @@ function stack({ transport, brainOptions = {}, ...rest }) {
   return { s, clock, bot, world };
 }
 
-test('мозг лег: ни действия, ни строки в чат — агент просто стоит', async () => {
+test('мозг лег + вторичный ИИ выключен: ни действия, ни строки в чат — агент просто стоит', async () => {
   let calls = 0;
-  const { s, bot, world } = stack({
+  const { s, bot, world } = stack({ offlinePolicy: 'idle',
     transport: async () => { calls++; throw new Error('ECONNREFUSED'); },
   });
   const before = s.gate.summary();
@@ -51,10 +51,11 @@ test('мозг лег: ни действия, ни строки в чат — а
   assert.ok(s.brain.probes <= 6, `проб больше бюджета: ${s.brain.probes}`);
 });
 
-test('мозг ожил — агент сам продолжает цель, и только после этого копает', async () => {
+test('мозг ожил (idle-политика) — агент сам продолжает цель, и только после этого копает', async () => {
   const script = ['!dig 2,1,0', '!dig 3,1,0', '!dig 2,1,1', '!dig 4,1,1'];
   let revived = 0;
   const { s, clock, bot } = stack({
+    offlinePolicy: 'idle',
     transport: async () => {
       if (clock.now() < 1500) throw new Error('fetch failed'); // 1.5 «секунды» мозг лежит
       revived++;
@@ -75,8 +76,8 @@ test('мозг ожил — агент сам продолжает цель, и 
   assert.match(res.outcome, /done|idle|auto-complete|max-iterations/);
 });
 
-test('пока мозг лег, автономия тоже стоит: ни копки, ни подхода', async () => {
-  const { s, bot, world } = stack({ transport: async () => { throw new Error('timeout'); } });
+test('пока мозг лег, автономия тоже стоит: ни копки, ни подхода (offlinePolicy: idle)', async () => {
+  const { s, bot, world } = stack({ offlinePolicy: 'idle', transport: async () => { throw new Error('timeout'); } });
   // руда в поле зрения — обычно тело копает сама
   world.set(2, 1, 0, { name: 'diamond_ore', solid: true });
   s.brain.state = 'degraded';

@@ -34,6 +34,7 @@ node src/cli.js --host localhost --port 25565 --version 1.21.6 --goal "добы�
 │   │   ├── cache.js       LRU-кэш ответов + сборка промпта под prompt caching
 │   │   ├── guard.js       LogGate: одна строка на класс ошибки
 │   │   ├── websearch.js   поиск туториалов в интернете (allow-list, кэш, untrusted)
+│   │   └── secondary.js   второй ИИ: планировщик + свой LLM-контур на время простоя основного
 │   │   ├── memory.js      KnowledgeBase: skills/lessons/episodes
 │   │   ├── session.js     история и состояние (сессия переживает рестарт)
 │   │   └── intents.js     детерминированный слой, когда модели нет
@@ -46,7 +47,7 @@ node src/cli.js --host localhost --port 25565 --version 1.21.6 --goal "добы�
 │   ├── adapters/     мост в mindcraft: его код, но в нашей клетке
 │   └── index.js      createStack / createKnowledge — всё собрано
 ├── roles/            профили-примеры
-└── test/             68 тестов node:test (34 гейт/агент/адаптер, 18 знания, 9 скорость, 7 офлайн)
+└── test/             75 тестов node:test (гейт/агент/адаптер 34, знания 18, скорость 9, офлайн 7, второй ИИ 7)
 ```
 
 ---
@@ -233,7 +234,62 @@ LLM_BASE_URL=http://127.0.0.1:11434/v1 LLM_MODEL=qwen2.5-coder:7b \
 
 ---
 
-## Если мозг лег: стоим и молчим, потом сами продолжаем
+## Второй ИИ, если основной лёг (по умолчанию включён)
+
+Когда GPT/Claude/локальная модель недоступна, агент **не стоит и не спамит** — поднимается
+вторичный интеллект (`src/brain/secondary.js`) и доделывает ту же цель. Это отдельный слой со
+своим планировщиком и (опционально) своей моделью, например локальной `ollama`, когда облако легло.
+
+Что он умеет:
+
+* **раскладывает цель в дерево задач** по книге рецептов версии:
+  `сделай железную кирку` → `iron_ore → (furnace + топливо) → iron_ingot + stick → iron_pickaxe`;
+* **думает про инструменты**: знает, что `diamond_ore` железной киркой добывается, а `obsidian` —
+  только алмазной, и если в руке деревянная — сначала крафтит нужную (через `harvestLevel`/`itemLevel`,
+  те же функции, что использует гейт);
+* **работает только по факту наблюдения**: цель либо в `visible_blocks`, либо задача помечается
+  «не вижу (без X-ray)»; далеко, но видно → легальный `collect` телом, а не телепорт;
+* **отдаёт управление обратно**: как только основной мозг ожил, вторичный останавливается
+  (`yieldOnRecovery`), а в сессию записана строка «вторичный интеллект сделал: …», чтобы основная
+  модель продолжала, а не начинала заново;
+* **не читерит**: каждое его действие идёт через `Agent.execute` → `FairPlayGate`. Никаких `flight`,
+  `teleport`, `command`, `instabreak` — тест это проверяет.
+
+### Настройки
+
+```js
+createStack({
+  bot, world, transport,
+  offlinePolicy: 'secondary',        // 'secondary' (default) | 'idle' | 'fallback'
+  offlineGraceMs: 60000,             // сколько суммарно ждать основной мозг
+  secondary: {
+    enabled: true,                   // ← выключается здесь: тогда агент просто стоит молча
+    model: 'qwen2.5-coder:7b',       // своя (вторая) модель для простоя
+    baseUrl: 'http://127.0.0.1:11434/v1',
+    maxSteps: 60,                    // бюджет шагов вторичного интеллекта
+    yieldOnRecovery: true,           // отдать управление, когда основной мозг вернулся
+    allowApproach: true,             // можно ли телу подходить к видимому
+  },
+});
+```
+
+| Политика | Мозг лёг | Мозг ожил |
+|---|---|---|
+| `secondary` | второй ИИ доделывает цель (планировщик ± своя модель) | `yield`, основная модель продолжает с заметкой о сделанном |
+| `idle` | **ничего не делает**, ноль строк в чат, ждёт (≤6 проб, паузы ×1.7) | продолжает сама |
+| `fallback` | детерминированный `intents`-слой (старое поведение) | продолжает сама |
+
+```bash
+node src/cli.js --host localhost --goal "добыть 6 iron_ore"                       # второй ИИ включён
+node src/cli.js --host localhost --secondary-off --goal "добыть 6 iron_ore"       # стоим молча
+node src/cli.js --host localhost --offline fallback --goal "добыть 6 iron_ore"    # intents-слой
+node src/cli.js --host localhost --offline secondary \
+  --secondary-base http://127.0.0.1:11434/v1 --secondary-model qwen2.5-coder:7b \
+  --goal "сделай железную кирку"                                                  # второй ИИ со своей моделью
+```
+
+## Если основной мозг лёг и второй ИИ выключен
+
 
 Политика по умолчанию — `offlinePolicy: 'idle'`. Рано в mindcraft-подобных агентах
 было так: транспорт упал → в чат летит «My brain disconnected» сотня раз, а агент
@@ -306,12 +362,12 @@ node src/cli.js --host localhost --port 25565   # без --goal: агент са
 
 ```bash
 # 1) Самый простой: готовый tarball релиза — устанавливается как npm-пакет
-npm install faircraft@https://github.com/GDYFRRTTRRYT/super-duper-pancake/releases/download/faircraft-v0.2.0/faircraft-0.2.0.tgz
+npm install faircraft@https://github.com/GDYFRRTTRRYT/super-duper-pancake/releases/download/faircraft-v0.3.0/faircraft-0.2.0.tgz
 npx faircraft --knowledge --version 26.1
 npx faircraft --host localhost --port 25565 --goal "добыть 8 iron_ore"
 
 # 2) Архив исходников (то же самое + тесты и роли)
-curl -L -o faircraft.zip https://github.com/GDYFRRTTRRYT/super-duper-pancake/releases/download/faircraft-v0.2.0/faircraft-0.2.0.zip
+curl -L -o faircraft.zip https://github.com/GDYFRRTTRRYT/super-duper-pancake/releases/download/faircraft-v0.3.0/faircraft-0.2.0.zip
 unzip faircraft.zip && cd faircraft && npm install
 
 # 3) git clone (код в ветке, из которой собран релиз)
@@ -323,7 +379,7 @@ cd super-duper-pancake/faircraft && npm install
 cd faircraft && npm publish --access public   # имя в npm может быть занято: npm view faircraft
 ```
 
-Ссылки на релиз со всеми ассетами: `https://github.com/GDYFRRTTRRYT/super-duper-pancake/releases/tag/faircraft-v0.2.0`
+Ссылки на релиз со всеми ассетами: `https://github.com/GDYFRRTTRRYT/super-duper-pancake/releases/tag/faircraft-v0.3.0`
 
 Что нужно для запуска: Node **20.11+** (mineflayer 24+ ломает нативные зависимости),
 для реального сервера — `npm i mineflayer` (peer, опционально) и `minecraft-data`
@@ -368,7 +424,7 @@ console.log(stack.report());          // fairness, autonomy, brain.speed, knowle
 ## Тесты
 
 ```bash
-npm test          # 68 тестов: 67 pass, 1 skip (живой сервер без FAIRCRAFT_MC_HOST)
+npm test          # 75 тестов: 74 pass, 1 skip (живой сервер без FAIRCRAFT_MC_HOST)
 ```
 
 ## Известные ограничения

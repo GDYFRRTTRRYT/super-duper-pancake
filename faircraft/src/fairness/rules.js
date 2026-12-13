@@ -119,6 +119,10 @@ const SHOVEL_NAMES = new Set([
 ]);
 /** Инструмент, обязательный для дропа (иначе блок вообще не выпадет). */
 const HARVEST_LEVEL = {
+  // каменное семейство и угли не дропаются рукой — это тоже «правило честности»
+  cobblestone: 'wooden', stone: 'wooden', deepslate: 'wooden', granite: 'wooden', andesite: 'wooden',
+  diorite: 'wooden', mossy_cobblestone: 'wooden', coal_ore: 'wooden', deepslate_coal_ore: 'wooden',
+  nether_quartz_ore: 'wooden', quartz_block: 'wooden',
   obsidian: 'diamond', crying_obsidian: 'diamond', ancient_debris: 'diamond',
   diamond_ore: 'iron', deepslate_diamond_ore: 'iron', emerald_ore: 'iron',
   deepslate_emerald_ore: 'iron', gold_ore: 'iron', deepslate_gold_ore: 'iron',

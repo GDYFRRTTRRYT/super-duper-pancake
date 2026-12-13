@@ -15,6 +15,7 @@ import { FairPlayGate } from './fairness/gate.js';
 import { Perception } from './fairness/perception.js';
 import { MotionAuditor } from './fairness/physics.js';
 import { Brain } from './brain/client.js';
+import { SecondaryMind } from './brain/secondary.js';
 import { LogGate } from './brain/guard.js';
 import { KnowledgeBase } from './brain/memory.js';
 import { Session } from './brain/session.js';
@@ -35,6 +36,7 @@ export {
 export { ResponseCache } from './brain/cache.js';
 export { createFakeBot, FakeClock } from './body/fake.js';
 export { openaiTransport, fetchTransport, mockStreamTransport } from './brain/transports.js';
+export { SecondaryMind, resolveItemName, requiredTool } from './brain/secondary.js';
 
 /**
  * Знания по версии: все рецепты + все туториалы + поиск в интернете.
@@ -68,10 +70,12 @@ export function createStack({
   fast = true,
   stream = true,
   toolsVerbose = false,
-  /** 'idle': мозг лег → стоим и ждём; 'fallback': детерминированный слой (старое поведение) */
-  offlinePolicy = 'idle',
+  /** 'secondary' (default): включается второй ИИ и доделывает цель; 'idle': стоим молча; 'fallback': intents-слой */
+  offlinePolicy = 'secondary',
   offlineGraceMs = 60000,
   idlePollMs = 1000,
+  /** настройки вторичного интеллекта: { enabled, transport | baseUrl+model+apiKey, maxSteps, yieldOnRecovery } */
+  secondary: secondaryIn = {},
   policy: policyIn = {},
   mode = 'strict',
   guardOptions = {},
@@ -135,8 +139,24 @@ export function createStack({
     offlinePolicy, offlineGraceMs, idlePollMs,
   });
 
+  // вторичный интеллект: включается, когда основной мозг лёг (и выключается одной настройкой)
+  let secondaryMind = null;
+  if (offlinePolicy === 'secondary' && secondaryIn.enabled !== false) {
+    const secTransport = secondaryIn.transport
+      ?? ((secondaryIn.baseUrl || secondaryIn.model)
+        ? openaiTransport({ baseUrl: secondaryIn.baseUrl, model: secondaryIn.model, apiKey: secondaryIn.apiKey })
+        : null);
+    const secBrain = secTransport ? new Brain({ transport: secTransport, guard, now: clock?.now, cache: fast ? undefined : false }) : null;
+    secondaryMind = new SecondaryMind({
+      name: secondaryIn.name ?? `${name}-2`, agent, recipes: knowledge.recipes, brain: secBrain,
+      maxSteps: secondaryIn.maxSteps ?? 60, yieldOnRecovery: secondaryIn.yieldOnRecovery !== false,
+      log: (m) => guard.once('secondary', m),
+    });
+    agent.secondary = secondaryMind;
+  }
+
   // мозг лег → тело тоже стоит: автономная копка включится сама, когда транспорт ответит
-  if (brain && offlinePolicy === 'idle') {
+  if (brain && offlinePolicy !== 'fallback') {
     const prev = brain.onStateChange;
     brain.onStateChange = (state, reason) => {
       autonomy.setEnabled(state === 'online');
@@ -147,6 +167,7 @@ export function createStack({
 
   return {
     bot, gate, perception, auditor, brain, guard, kb, session, agent, tools, knowledge, autonomy,
+    secondary: secondaryMind,
     report() {
       return {
         agent: name,
@@ -158,6 +179,7 @@ export function createStack({
         noise: guard.counts(),
         brain: brain ? { state: brain.state, calls: brain.calls, retries: brain.retries, probes: brain.probes, idleMs: brain.idleMs, outages: brain.outages.length, speed: brain.speed?.() ?? null } : 'нет LLM (только intents-слой)',
         offline: { policy: offlinePolicy, idleSpans: agent.idle.spans, idleMs: Math.round(agent.idle.ms), resumed: agent.idle.resumed },
+        secondary: secondaryMind ? secondaryMind.report() : (offlinePolicy === 'secondary' ? 'выключен (secondary.enabled=false)' : 'не используется'),
         knowledge: {
           version: knowledge.version?.resolved ?? version,
           requested: knowledge.version?.requested ?? version,

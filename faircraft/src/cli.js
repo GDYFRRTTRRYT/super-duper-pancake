@@ -158,6 +158,14 @@ async function real() {
     stream: !args.includes('--no-stream'),
   });
   const role = opt('role') ? JSON.parse(readFileSync(opt('role'), 'utf8')) : null;
+  const secondary = {};
+  if (args.includes('--secondary-off')) secondary.enabled = false;
+  if (typeof opt('secondary-model') === 'string') secondary.model = opt('secondary-model');
+  if (typeof opt('secondary-base') === 'string') secondary.baseUrl = opt('secondary-base');
+  if (typeof opt('secondary-key') === 'string') secondary.apiKey = opt('secondary-key');
+  if (opt('secondary-steps')) secondary.maxSteps = Number(opt('secondary-steps'));
+  if (args.includes('--no-yield')) secondary.yieldOnRecovery = false;
+
   const { MOVEMENT } = await import('./autonomy.js');
   const policy = {};
   if (args.includes('--autonomy-off')) policy.autonomyMovements = MOVEMENT.OFF;
@@ -172,6 +180,9 @@ async function real() {
     gate, perception, auditor, guard,
     fast: !args.includes('--no-cache'),
     stream: !args.includes('--no-stream'),
+    offlinePolicy: typeof opt('offline') === 'string' ? opt('offline') : 'secondary',
+    offlineGraceMs: Number(opt('offline-grace', 60000)) || 60000,
+    secondary,
     brainOptions: { now },
   });
 
@@ -181,6 +192,7 @@ async function real() {
     const r = await s.agent.runGoal(opt('goal'), { maxIterations: Number(opt('maxSteps', 12)) });
     console.log(r.history.map((h) => '  ' + h.line).join('\n'));
     console.log(`цель за ${((Date.now() - t0) / 1000).toFixed(1)} с | скорость модели: ${JSON.stringify(s.brain?.speed?.() ?? {})}`);
+    console.log(`офлайн: политика ${opt('offline', 'secondary')} | вторичный ИИ: ${JSON.stringify(s.secondary?.report() ?? 'выключен')}`);
   }
   if (opt('listen')) {
     bot.on('chat', (username, message) => { if (username !== bot.username) void s.agent.handle(`${username}: ${message}`); });
@@ -203,5 +215,6 @@ if (opt('recipes') || opt('plan') || opt('knowledge') || opt('guide') || opt('se
 } else {
   console.log('usage: node src/cli.js --demo | --host <server> [--port 25565 --username andy --goal "добыть 3 cobblestone" --model gpt-4o-mini --version 1.21.6]');
   console.log('       node src/cli.js --recipes diamond_pickaxe | --plan iron_pickaxe | --guide diamond | --search "<запрос>" | --knowledge');
+  console.log('       офлайн: --offline secondary|idle|fallback | --secondary-off | --secondary-model qwen2.5-coder:7b --secondary-base http://127.0.0.1:11434/v1');
   console.log('       автономия: --autonomy-off | --movements visible-only|free | --approach-limit 24 | --no-automine | --allow-model-movement');
 }
