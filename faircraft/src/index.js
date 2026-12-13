@@ -108,6 +108,8 @@ export function createStack({
   const brain = transport ? new Brain({ transport, guard, cache: fast ? undefined : false, ...brainOptions, now: clock?.now }) : null;
   const tools = new ToolRegistry(undefined, { modelMovement: policy.modelMovement, knowledge: Boolean(knowledge.recipes) });
 
+  // тело должно крафтить по тем же данным версии, что и книга: иначе «рецепты есть, а крафт нет»
+  if (knowledge.recipes && typeof bot.attachRecipes === 'function') bot.attachRecipes(knowledge.recipes);
   gate.setState(bot.state?.() ?? {});
   if (typeof bot.onTick === 'function') {
     bot.onTick((s) => { gate.setState(s); auditor.tick(s); });

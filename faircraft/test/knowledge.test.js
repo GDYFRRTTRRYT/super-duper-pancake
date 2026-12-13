@@ -10,6 +10,7 @@ import { rulesFor, parseVersion, loadData, nearest, knownVersions } from '../src
 import { RecipeBook, BUILTIN_RECIPES } from '../src/data/recipes.js';
 import { TUTORIALS, TutorialLibrary, tutorialBlock } from '../src/data/tutorials.js';
 import { createWebSearch, stripHtml } from '../src/brain/websearch.js';
+import { createStack, createFakeBot, SimpleWorld } from '../src/index.js';
 
 test('версия меняет правила честности (1.8 vs 1.21)', () => {
   assert.equal(rulesFor('1.8.9').reach.block, 5);
@@ -144,4 +145,64 @@ test('блоки и добыча из датасета версии вместо
   const book = new RecipeBook({ version: '1.21.6', data: d });
   assert.ok(nearest('1.21.4', d.availableVersions).startsWith('1.21'));
   assert.ok(book.list().length > 500);
+});
+
+test('книга рецептов знает имена предметов версии и подсказывает правильные', () => {
+  const book = new RecipeBook({ version: '1.21.6', data: loadData('1.21.6') });
+  assert.equal(book.isItem('oak_planks'), true);
+  assert.equal(book.isItem('planks'), false, 'planks — не предмет в 1.21');
+  assert.ok(book.nearestName('planks').includes('oak_planks'));
+  assert.ok(book.nearestName('workbench').length > 0, 'подсказка для workbench не найдена');
+  assert.deepEqual(book.nearestName('oak_planks'), [], 'существующее имя не должно подсказывать');
+});
+
+test('крафт проверяется по книге: нет предмета → подсказка, нет ресурсов → план', async () => {
+  const world = new SimpleWorld();
+  const bot = createFakeBot({ world, inventory: [{ name: 'cobblestone', count: 16 }] });
+  const stack = createStack({
+    world, bot, version: '1.21.6', search: false, name: 'craft',
+    transport: async () => ({ text: 'ok' }), log: () => {},
+  });
+  const bad = await stack.agent.execute('craft', ['planks', '4']);
+  assert.equal(bad.code, 'unknown_item');
+  assert.match(bad.reason, /1\.21\.6/);
+  assert.match(bad.fix, /oak_planks/);
+
+  const poor = await stack.agent.execute('craft', ['diamond_pickaxe']);
+  assert.equal(poor.code, 'missing_ingredients');
+  assert.match(poor.fix, /!plan/);
+
+  const good = await stack.agent.execute('craft', ['furnace']);
+  assert.equal(good.ok, true, JSON.stringify(good));
+  assert.ok(bot.inventoryList().some((i) => i.name === 'furnace'));
+});
+
+test('версия меняет и техдерево: железная кирка в 1.8 и в 1.21 крафтится, незерит только в 1.16+', () => {
+  const b18 = new RecipeBook({ version: '1.8.9', data: loadData('1.8.9') });
+  const b116 = new RecipeBook({ version: '1.16.5', data: loadData('1.16.5') });
+  assert.ok(b18.knows('iron_pickaxe') && b116.knows('iron_pickaxe'));
+  assert.ok(!b18.isItem('netherite_ingot'), 'в 1.8 незерита нет');
+  assert.ok(b116.isItem('netherite_ingot'));
+  assert.ok(b116.knows('netherite_pickaxe'));
+});
+
+test('версия диктует и телу, что крафтится: planks в 1.8 есть, в 1.21 — только oak_planks', async () => {
+  const { createStack } = await import('../src/index.js');
+  const { createFakeBot, SimpleWorld } = await import('../src/index.js');
+
+  // в 1.8.9 предмет называется log (oak_log появится только в 1.13) — данные версии, не наша выдумка
+  const b18 = createFakeBot({ world: new SimpleWorld(), inventory: [{ name: 'log', count: 4 }] });
+  const s18 = createStack({ world: new SimpleWorld(), bot: b18, version: '1.8.9', search: false, name: 'v18', log: () => {} });
+  const r18 = await s18.agent.execute('craft', ['planks', '4']);
+  assert.equal(r18.ok, true, JSON.stringify(r18));
+  assert.equal(r18.observation.count, 16, 'из 4 брёвен должно выйти 16 досок');
+  assert.equal(s18.knowledge.recipes.isItem('oak_log'), false, 'oak_log — не предмет 1.8.9');
+
+  const b21 = createFakeBot({ world: new SimpleWorld(), inventory: [{ name: 'oak_log', count: 4 }] });
+  createStack({ world: new SimpleWorld(), bot: b21, version: '1.21.6', search: false, name: 'v21', log: () => {} });
+  const bad21 = await b21.craft('planks', 4);
+  assert.equal(bad21.ok, false, 'в 1.21 предмета planks нет — крафт не должен удаваться «по-старинке»');
+  const good21 = await b21.craft('oak_planks', 4);
+  assert.equal(good21.ok, true);
+  assert.equal(good21.count, 16);
 });

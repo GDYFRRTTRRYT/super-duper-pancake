@@ -56,16 +56,6 @@ export const BUILTIN_RECIPES = [
   { result: 'flint_and_steel', count: 1, needs: { iron_ingot: 1, flint: 1 }, where: 'any' },
   { result: 'blaze_powder', count: 2, needs: { blaze_rod: 1 }, where: 'any' },
   { result: 'ender_eye', count: 1, needs: { ender_pearl: 1, blaze_powder: 1 }, where: 'any' },
-  // незеритовая экипировка: minecraft-data не кладёт smithing_transform в recipes.json — дописываем вручную
-  { result: 'netherite_pickaxe', count: 1, needs: { diamond_pickaxe: 1, netherite_ingot: 1, netherite_upgrade_smithing_template: 1 }, where: 'smithing' },
-  { result: 'netherite_axe', count: 1, needs: { diamond_axe: 1, netherite_ingot: 1, netherite_upgrade_smithing_template: 1 }, where: 'smithing' },
-  { result: 'netherite_sword', count: 1, needs: { diamond_sword: 1, netherite_ingot: 1, netherite_upgrade_smithing_template: 1 }, where: 'smithing' },
-  { result: 'netherite_shovel', count: 1, needs: { diamond_shovel: 1, netherite_ingot: 1, netherite_upgrade_smithing_template: 1 }, where: 'smithing' },
-  { result: 'netherite_hoe', count: 1, needs: { diamond_hoe: 1, netherite_ingot: 1, netherite_upgrade_smithing_template: 1 }, where: 'smithing' },
-  { result: 'netherite_helmet', count: 1, needs: { diamond_helmet: 1, netherite_ingot: 1, netherite_upgrade_smithing_template: 1 }, where: 'smithing' },
-  { result: 'netherite_chestplate', count: 1, needs: { diamond_chestplate: 1, netherite_ingot: 1, netherite_upgrade_smithing_template: 1 }, where: 'smithing' },
-  { result: 'netherite_leggings', count: 1, needs: { diamond_leggings: 1, netherite_ingot: 1, netherite_upgrade_smithing_template: 1 }, where: 'smithing' },
-  { result: 'netherite_boots', count: 1, needs: { diamond_boots: 1, netherite_ingot: 1, netherite_upgrade_smithing_template: 1 }, where: 'smithing' },
 ];
 
 /** «обычность» ингредиента: 0 = ходовое, больше = экзотика. Нужна, чтобы план не начинался с вишнёвых досок */
@@ -95,6 +85,34 @@ function recipeCost(r, have) {
   return { short, rank: rank / Object.keys(r.needs).length };
 }
 
+/** то, что модель регулярно путает вместо реальных id */
+const SYNONYMS = {
+  workbench: 'crafting_table', bench: 'crafting_table', crafting_bench: 'crafting_table',
+  steel: 'iron_ingot', iron_bar: 'iron_ingot', gold_bar: 'gold_ingot',
+  wooden: 'oak_planks', lumber: 'oak_log', timber: 'oak_log',
+  torches: 'torch', blocks: 'cobblestone', cobble: 'cobblestone', deepslate_diamond: 'deepslate_diamond_ore',
+};
+
+/**
+ * Кузнечная ковка: minecraft-data не кладёт smithing_transform в recipes.json.
+ * Состав зависит от версии — шаблон (template) появился только в 1.20.
+ */
+function smithingRecipes(itemNames) {
+  if (!itemNames.has('netherite_ingot')) return [];
+  const withTemplate = itemNames.has('netherite_upgrade_smithing_template');
+  const out = [];
+  for (const part of ['pickaxe', 'sword', 'axe', 'shovel', 'hoe', 'helmet', 'chestplate', 'leggings', 'boots']) {
+    const base = `diamond_${part}`;
+    const result = `netherite_${part}`;
+    if (!itemNames.has(result) || !itemNames.has(base)) continue;
+    out.push({
+      result, count: 1, where: 'smithing',
+      needs: { [base]: 1, netherite_ingot: 1, ...(withTemplate ? { netherite_upgrade_smithing_template: 1 } : {}) },
+    });
+  }
+  return out;
+}
+
 const WHERE_LABEL = {
   any: 'крафт в сетке персонажа (2×2)',
   table: 'крафт на верстаке (3×3)',
@@ -107,8 +125,16 @@ export class RecipeBook {
   constructor({ version = '1.21.6', data = null, recipes = null, extra = [] } = {}) {
     this.version = version;
     this.loadError = null;
-    const fromData = recipes ?? this.#fromData(data ?? loadData(version));
-    const raw = [...fromData, ...normalize(BUILTIN_RECIPES)];
+    const loaded = data ?? loadData(version);
+    this.dataOk = Boolean(loaded?.ok);
+    const itemNames = new Set(Object.keys(loaded?.items ?? {}));
+    // страховочные рецепты полезны только там, где они существуют: «oak_planks» в 1.8.9 —
+    // не предмет, а незеритовая ковка в 1.16 не требует шаблона. Фильтруем по датасету версии.
+    const builtin = BUILTIN_RECIPES
+      .filter((r) => !this.dataOk || (itemNames.has(r.result) && Object.keys(r.needs).every((n) => itemNames.has(n))))
+      .concat(smithingRecipes(itemNames));
+    const fromData = recipes ?? this.#fromData(loaded);
+    const raw = [...fromData, ...normalize(builtin)];
     this.byResult = new Map();
     const all = [...raw, ...normalize(extra.map(normalizeOne))].filter(Boolean);
     for (const r of all) {
@@ -118,7 +144,12 @@ export class RecipeBook {
     }
     this.count = all.length;
     this.fromDataCount = fromData.length;
-    this.source = fromData.length ? `minecraft-data (${fromData.length}) + builtin (${BUILTIN_RECIPES.length})` : `builtin (${BUILTIN_RECIPES.length})`;
+    // имена предметов версии: чтобы «planks» в 1.21 давало подсказку, а не тихий провал
+    this.itemNames = new Set([...this.byResult.keys(), ...itemNames, ...builtin.map((r) => r.result)]);
+    this.builtinCount = builtin.length;
+    this.smithingCount = builtin.length - builtin.filter((r) => BUILTIN_RECIPES.includes(r)).length;
+    this.droppedBuiltin = BUILTIN_RECIPES.length - (builtin.length - this.smithingCount);
+    this.source = fromData.length ? `minecraft-data (${fromData.length}) + builtin (${builtin.length})` : `builtin (${builtin.length})`;
   }
 
   #fromData(loaded) {
@@ -176,7 +207,32 @@ export class RecipeBook {
     };
   }
 
-  recipesFor(item) { return this.byResult.get(String(item).replace(/^minecraft:/, '')) ?? []; }
+  static clean(name) { return String(name ?? '').toLowerCase().replace(/^minecraft:/, '').replace(/[\s-]+/g, '_').trim(); }
+  recipesFor(item) { return this.byResult.get(RecipeBook.clean(item)) ?? []; }
+  /** предмет существует в этой версии? (важно: «planks» в 1.13+ — не предмет) */
+  isItem(name) { return this.itemNames.has(RecipeBook.clean(name)); }
+  /** ближайшее реальное имя: planks → oak_planks, workbench → crafting_table */
+  nearestName(q, k = 3) {
+    const name = RecipeBook.clean(q);
+    if (!name || this.isItem(name)) return [];
+    const syn = SYNONYMS[name];
+    if (syn && this.isItem(syn)) return [syn, ...this.#similar(name, k - 1)];
+    return this.#similar(name, k);
+  }
+
+  #similar(name, k = 3) {
+    const scores = [];
+    for (const cand of this.itemNames) {
+      let score = 0;
+      if (cand === name) score = 100;
+      else if (cand.endsWith('_' + name) || cand.startsWith(name + '_')) score = 8;
+      else if (cand.includes(name)) score = 5;
+      if (score) scores.push({ cand, score: score + (cand.includes('oak_') ? 1 : 0) });
+    }
+    return scores.sort((a, b) => b.score - a.score || a.cand.localeCompare(b.cand)).slice(0, k).map((x) => x.cand);
+  }
+  /** есть ли вообще рецепт у предмета этой версии */
+  craftableInThisVersion(name) { const n = RecipeBook.clean(name); return this.knows(n) ? { ok: true } : { ok: false, item: this.isItem(n), suggest: this.nearestName(n) }; }
   knows(item) { return this.recipesFor(item).length > 0; }
   list() { return [...this.byResult.keys()].sort(); }
 
@@ -243,7 +299,7 @@ export class RecipeBook {
   }
 
   stats() {
-    return { version: this.version, recipes: this.count, fromData: this.fromDataCount, uniqueResults: this.byResult.size, source: this.source, loadError: this.loadError };
+    return { version: this.version, recipes: this.count, fromData: this.fromDataCount, builtin: this.builtinCount, smithingAdded: this.smithingCount, notInThisVersion: this.droppedBuiltin, uniqueResults: this.byResult.size, source: this.source, loadError: this.loadError };
   }
 }
 

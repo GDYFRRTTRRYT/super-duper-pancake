@@ -130,14 +130,32 @@ export function createFakeBot(opts = {}) {
       return { ok: true };
     },
 
+    /** книга рецептов версии от createStack — тогда крафт реальный, а не на четырёх строках */
+    recipes: null,
+    attachRecipes(book) { bot.recipes = book; return bot; },
+
     async craft(item, count = 1) {
+      const want = Number(count) || 1;
+      const book = bot.recipes;
+      if (book?.knows?.(item)) {
+        const gap = book.missing(item, bot.inventoryList());
+        const recipe = gap.recipe ?? book.recipesFor(item)[0];
+        const needs = Object.entries(recipe.needs ?? {});
+        for (const [needName, n] of needs) if ((inv.get(needName) ?? 0) < n) return { ok: false, reason: `нужно ${n}×${needName}, есть ${inv.get(needName) ?? 0}` };
+        for (const [needName, n] of needs) inv.set(needName, (inv.get(needName) ?? 0) - n);
+        const got = want * (recipe.count || 1);
+        bot.give(item, got);
+        return { ok: true, crafted: item, count: got, via: recipe.where, used: Object.fromEntries(needs) };
+      }
+      // книга рецептов подключена → старые 4 строки не в праве противоречить данным версии
+      if (book) return { ok: false, reason: `нет рецепта ${item} в данных версии ${book.version}`, fix: `!recipe ${item} / !plan ${item}` };
       const recipes = { planks: [['oak_log', 1]], stick: [['planks', 2]], crafting_table: [['planks', 4]], wooden_pickaxe: [['planks', 3], ['stick', 2]] };
       const r = recipes[item];
-      if (!r) return { ok: false, reason: `нет рецепта ${item} в урезанной таблице` };
+      if (!r) return { ok: false, reason: 'книга рецептов не подключена (attachRecipes), тело знает только базу' };
       for (const [need, n] of r) if ((inv.get(need) ?? 0) < n) return { ok: false, reason: `нужно ${n}×${need}, есть ${inv.get(need) ?? 0}` };
       for (const [need, n] of r) inv.set(need, inv.get(need) - n);
-      bot.give(item, count);
-      return { ok: true, crafted: item, count };
+      bot.give(item, want);
+      return { ok: true, crafted: item, count: want };
     },
 
     async attack(entity) { bot.actions.push({ type: 'attack', entity }); return { ok: true, damage: 1 }; },

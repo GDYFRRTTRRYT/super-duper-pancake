@@ -7,6 +7,7 @@
  */
 
 import { key } from './fairness/world.js';
+import { RecipeBook } from './data/recipes.js';
 
 export function parseCommands(text) {
   const out = [];
@@ -112,7 +113,30 @@ export const CORE_TOOLS = [
     name: 'craft', params: '<item> <count>', gate: null,
     help: 'скрафтить из инвентаря',
     run: async (ctx, args) => {
-      const res = await ctx.bot.craft(args[0], Number(args[1] ?? 1));
+      const chk = need(args, 1, 'craft'); if (!chk.ok) return chk;
+      const item = RecipeBook.clean(args[0]);
+      // знание о версии важнее догадки модели: крафт того, чего в версии нет, — не «ошибка тела»
+      if (ctx.recipes) {
+        const check = ctx.recipes.craftableInThisVersion(item);
+        if (!check.ok && !check.item) {
+          return {
+            ok: false, code: 'unknown_item',
+            reason: `в версии ${ctx.recipes.version} нет предмета ${item} (и рецепта тоже)`,
+            fix: check.suggest.length ? `скорее всего ты имел в виду: ${check.suggest.join(', ')} — проверь !recipe <item>` : 'уточни точное name id через !recipe',
+          };
+        }
+        if (check.ok) {
+          const gap = ctx.recipes.missing(item, ctx.bot.inventoryList?.() ?? []);
+          if (gap.ok && !gap.empty) {
+            return {
+              ok: false, code: 'missing_ingredients',
+              reason: `для ${item} не хватает: ${gap.miss.map((m) => `${m.name}×${m.short}`).join(', ')}`,
+              fix: `!plan ${item} — там, что добыть/скрафтить сначала`,
+            };
+          }
+        }
+      }
+      const res = await ctx.bot.craft(item, Number(args[1] ?? 1));
       return res.ok ? { ok: true, observation: res } : { ok: false, code: 'cannot_craft', reason: res.reason };
     },
   },
