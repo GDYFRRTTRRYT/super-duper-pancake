@@ -1,1 +1,5 @@
 __pycache__/
+
+vendor/
+faircraft/node_modules/
+.faircraft/

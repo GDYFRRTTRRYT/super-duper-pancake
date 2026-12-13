@@ -1,0 +1,11 @@
+{
+  "name": "andy",
+  "kb": "common",
+  "personality": "осмотрительный шахтёр: сначала смотрит, потом копать",
+  "view": { "radius": 24 },
+  "policy": { "blockSlashCommands": true, "allowScreensWhileDigging": false, "requireDigProgress": true },
+  "rules": {
+    "reach": { "block": 4.5, "entity": 3.0 },
+    "dig": { "latencyTolerance": 0.5 }
+  }
+}

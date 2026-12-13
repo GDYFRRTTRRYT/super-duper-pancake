@@ -1,0 +1,32 @@
+{
+  "name": "faircraft",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Один агент для Minecraft Java: тело на mineflayer, мозг с фолбэком, и обязательный гейт честности (без полётов, без чит-рича, без X-ray).",
+  "type": "module",
+  "engines": {
+    "node": ">=20.11"
+  },
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./fake": "./src/body/fake.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "agent": "node src/cli.js",
+    "audit": "node src/cli.js --audit-only"
+  },
+  "peerDependencies": {
+    "mineflayer": "^4.39.1"
+  },
+  "peerDependenciesMeta": {
+    "mineflayer": {
+      "optional": true
+    }
+  },
+  "license": "MIT",
+  "dependencies": {
+    "mineflayer-pathfinder": "^2.4.5"
+  }
+}

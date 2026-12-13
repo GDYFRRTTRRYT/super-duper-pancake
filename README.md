@@ -49,3 +49,18 @@ cd tools
 uv run --with numpy --with pillow python generate_katana.py
 uv run --with numpy --with pillow python render_preview.py
 ```
+
+## Отдельно: `faircraft/` — агент Minecraft с гейтом честности
+
+Скачанные для сравнения репозитории лежат в `vendor/` (в `.gitignore`, 9 штук).
+`faircraft/` — свой пакет, который собирает их лучшие механизмы в один рантайм и
+добавляет то, чего ни в одном из них не было: обязательную проверку каждого
+действия по канонам ванильного выживания.
+
+```sh
+cd faircraft && npm test        # 33 теста + 1 live (скипается без сервера)
+node src/cli.js --demo          # агент пытается читить — гейт режет
+```
+
+Подробности, таблица блокируемых читов и починка спама «My brain disconnected» —
+в [faircraft/README.md](faircraft/README.md).
