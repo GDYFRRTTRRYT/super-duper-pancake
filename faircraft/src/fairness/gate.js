@@ -52,6 +52,8 @@ export class FairPlayGate {
       allowScreensWhileDigging: false,
       blockSlashCommands: true,
       requireDigProgress: true,
+      /** движение доступно телу (автономии): тогда подсказка «подойду сам», иначе «выбери ближе» */
+      approachAllowed: true,
       ...policy,
     };
     this.state = {
@@ -155,7 +157,12 @@ export class FairPlayGate {
       if (reach.code === 'out_of_reach') {
         return this._deny('out_of_reach',
           `${reach.reason} (лимит выживания ${this.rules.reach.block} блока от глаз)`,
-          { distance: +reach.distance.toFixed(3), fix: 'подойти ближе (goto) и повторить' });
+          {
+            distance: +reach.distance.toFixed(3),
+            fix: this.policy.approachAllowed
+              ? 'тело подойдёт к этой видимой цели само, команда движения тебе не нужна'
+              : 'выбери цель ближе: ходить за блоками нельзя',
+          });
       }
       return this._deny(reach.code, reach.reason, { fix: 'выбрать блок с открытой гранью или обойти препятствие' });
     }

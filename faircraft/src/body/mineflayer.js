@@ -163,7 +163,7 @@ export function attachFairPlay(bot, { gate, perception, auditor, guard, toVec = 
     return { ok: true };
   };;
 
-  bot.collectVisible = async (itemName, count, { gate: g, perception: p }) => {
+  bot.collectVisible = async (itemName, count, { gate: g, perception: p, allowApproach = true } = {}) => {
     let collected = 0; const blocked = [];
     for (let i = 0; i < 30 && collected < (Number(count) || 1); i++) {
       p.observe(bot.state());
@@ -173,7 +173,10 @@ export function attachFairPlay(bot, { gate, perception, auditor, guard, toVec = 
       if (!v.ok) {
         blocked.push({ pos: t, code: v.code, reason: v.reason });
         if (v.code === 'must_crouch') { bot.setSneaking(true); continue; }
-        if (v.code === 'out_of_reach') { await bot.goto(t).catch(() => {}); continue; }
+        if (v.code === 'out_of_reach') {
+          if (!allowApproach) { blocked.push({ pos: t, code: 'approach_disabled', reason: 'ходить за блоками запрещено политикой' }); break; }
+          await bot.goto(t).catch(() => {}); continue;
+        }
         break;
       }
       g.noteDigStart({ target: t });

@@ -59,7 +59,7 @@ test('модель пытается копнуть за лимитом — от�
 
   assert.match(res.history[0].line, /отказ\(out_of_reach\)/, res.history[0].line);
   assert.equal(res.history[1].ok, true);
-  assert.ok(JSON.stringify(seen[1]).includes('подойти ближе'), 'модель должна получить подсказку из отказа');
+  assert.match(JSON.stringify(seen[1]), /подойд|ближе/, 'модель должна получить подсказку из отказа');
   assert.equal(s.report().fairness.byCode.out_of_reach, 1);
   assert.equal(s.bot.chatLog.filter((l) => /disconnected/i.test(l)).length, 0);
 });

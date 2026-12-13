@@ -143,7 +143,7 @@ export function createFakeBot(opts = {}) {
     async attack(entity) { bot.actions.push({ type: 'attack', entity }); return { ok: true, damage: 1 }; },
 
     /** сбор N видимых блоков: каждая копка проходит тот же гейт, что и !dig */
-    async collectVisible(itemName, count, { gate, perception }) {
+    async collectVisible(itemName, count, { gate, perception, allowApproach = true } = {}) {
       let collected = 0; const blocked = [];
       const want = Number(count) || 1;
       for (let attempt = 0; attempt < 40 && collected < want; attempt++) {
@@ -159,7 +159,10 @@ export function createFakeBot(opts = {}) {
           blocked.push({ pos: key(t.x, t.y, t.z), code: v.code, reason: v.reason });
           // если можно починить позой — делаем это легально
           if (v.code === 'must_crouch') { bot.setSneaking(true); continue; }
-          if (v.code === 'out_of_reach') { await bot.goto({ x: t.x + 0.5, y: t.y, z: t.z + 0.5 }); continue; }
+          if (v.code === 'out_of_reach') {
+            if (!allowApproach) { blocked.push({ pos: key(t.x, t.y, t.z), code: 'approach_disabled', reason: 'ходить за блоками запрещено политикой' }); break; }
+            await bot.goto({ x: t.x + 0.5, y: t.y, z: t.z + 0.5 }); continue;
+          }
           break;
         }
         gate.noteDigStart({ target: t, item: st.heldItem });

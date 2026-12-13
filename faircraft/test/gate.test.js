@@ -49,7 +49,10 @@ test('рич: 3 блока достать можно, 5.6 — уже чит', ()
   assert.equal(far.code, 'out_of_reach');
   assert.equal(far.cheat, 'reach');
   assert.match(far.reason, /слишком далеко/);
-  assert.equal(far.fix, 'подойти ближе (goto) и повторить');
+  assert.match(far.fix, /подойд|выбери цель/);
+  const nogate = new FairPlayGate({ world: world(), policy: { approachAllowed: false } });
+  nogate.setState({ feet: FEET, sneaking: false });
+  assert.match(nogate.checkDig({ target: { x: 6, y: 1, z: 0 } }).fix, /ходить за блоками нельзя/);
 });
 
 test('голова заблокирована верхней плитой, низ открыт → копать без приседа нельзя', () => {

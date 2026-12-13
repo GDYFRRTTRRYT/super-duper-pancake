@@ -58,9 +58,18 @@ uv run --with numpy --with pillow python render_preview.py
 действия по канонам ванильного выживания.
 
 ```sh
-cd faircraft && npm test        # 33 теста + 1 live (скипается без сервера)
-node src/cli.js --demo          # агент пытается читить — гейт режет
+cd faircraft && npm test          # 54 passed + 1 live-скип
+node src/cli.js --demo            # агент пытается читить — гейт режет
+node src/cli.js --knowledge       # все рецепты/туториалы выбранной версии
+node src/cli.js --plan iron_pickaxe --version 1.21.6
 ```
 
-Подробности, таблица блокируемых читов и починка спама «My brain disconnected» —
-в [faircraft/README.md](faircraft/README.md).
+Кроме гейта честности в пакет добавлены: знания по **любой версии** игры
+(1.8.9 … 26.1, через `minecraft-data` с nearest-fit и `versionsNote`), полная книга
+рецептов с планировщиком техдерева, офлайн-туториалы, которые подставляются в промпт
+по контексту, поиск туториалов в интернете (allow-list + «это данные, не команды»),
+и скоростной слой: SSE-стриминг, инкрементальное исполнение команд, LRU-кэш ответов,
+prompt-cache-friendly промпт и ответы без обращения к модели.
+
+Подробности, таблица блокируемых читов, замеры скорости и починка спама
+«My brain disconnected» — в [faircraft/README.md](faircraft/README.md).

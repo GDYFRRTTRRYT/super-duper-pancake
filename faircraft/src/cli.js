@@ -6,6 +6,17 @@
  *   node src/cli.js --host localhost --port 55916 --username andy --goal "добыть 8 iron_ore"
  *   node src/cli.js --crew roles/crew.json --host 127.0.0.1
  *   node src/cli.js --audit-only --demo    ← только отчёт
+ *
+ *   Знания (сервер не нужен, модель не дёргается, ответ мгновенный):
+ *   node src/cli.js --recipes diamond_pickaxe   ← рецепт и техдерево для версии
+ *   node src/cli.js --plan iron_pickaxe         ← что добыть/скрафтить из инвентаря
+ *   node src/cli.js --guide diamond             ← офлайн-туториал по теме
+ *   node src/cli.js --knowledge                 ← сколько рецептов/туториалов и какая версия
+ *   node src/cli.js --search "как найти древний обломок"  ← туториалы в интернете
+ *
+ *   Версия и скорость:
+ *   --version 1.8.9 | 1.21.6 | 26.1 | latest  ← правила и рецепты берутся из датасета версии
+ *   --no-stream --no-cache                    ← если нужно сравнить «как было медленно»
  */
 
 import { readFileSync } from 'node:fs';
@@ -15,6 +26,40 @@ const opt = (name, def = null) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 && args[i + 1] !== undefined ? args[i + 1] : (args.includes(`--${name}`) ? true : def);
 };
+
+async function knowledgeMode() {
+  const { createKnowledge } = await import('./index.js');
+  const version = opt('version', 'latest');
+  const k = createKnowledge({ version, search: opt('search') ? undefined : false });
+  const item = typeof opt('recipes') === 'string' ? opt('recipes') : (typeof opt('plan') === 'string' ? opt('plan') : null);
+
+  if (opt('knowledge')) {
+    console.log(JSON.stringify({ version: k.version.resolved, requested: k.version.requested, note: k.version.versionsNote, rules: { reach: k.rules.reach, dig: k.rules.dig }, recipes: k.recipes.stats(), tutorials: k.tutorials.stats() }, null, 2));
+    return;
+  }
+  if (item) {
+    console.log(`версия ${k.version.resolved}${k.version.versionsNote ? ` (${k.version.versionsNote})` : ''}`);
+    console.log(k.recipes.explain(item, []));
+    const gap = k.recipes.missing(item, []);
+    if (gap.ok) console.log('\nне хватает:', gap.miss.map((m) => `${m.name}×${m.short}`).join(', ') || 'ничего, можно крафтить');
+    else console.log('\n' + gap.reason);
+    return;
+  }
+  if (typeof opt('guide') === 'string') {
+    const g = k.tutorials.byId(opt('guide')) ?? k.tutorials.for(opt('guide'), 1)[0];
+    if (!g) return console.log(`нет темы «${opt('guide')}». Есть: ${k.tutorials.topics().join(', ')}`);
+    console.log(`${g.title}\n${g.steps.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n\nПравила: ${g.rules.join('; ')}`);
+    return;
+  }
+  if (typeof opt('search') === 'string') {
+    const r = await k.search.search(opt('search'), { kind: 'tutorial' });
+    if (!r.ok) return console.log(`поиск недоступен: ${r.reason}`);
+    console.log(`${r.notice}\n`);
+    for (const [i, x] of r.results.entries()) console.log(`${i + 1}. ${x.title}\n   ${x.url}\n   ${x.snippet ?? ''}`);
+    return;
+  }
+  console.log('топик-пример: ' + k.recipes.list().filter((n) => n.includes('pickaxe')).slice(0, 8).join(', '));
+}
 
 async function demo() {
   const { SimpleWorld } = await import('./fairness/world.js');
@@ -38,13 +83,21 @@ async function demo() {
     return { text: '!dig 2,1,0' };
   };
 
-  const s = createStack({ world, bot, transport, dir: '.faircraft/demo', brainOptions: { sleep: async (ms) => clock.advance(ms), random: () => 0 }, log: () => {} });
+  const s = createStack({
+    world, bot, transport, dir: '.faircraft/demo',
+    version: opt('version', '1.21.6'),
+    stream: false, // демо-транспорт не стримит
+    brainOptions: { sleep: async (ms) => clock.advance(ms), random: () => 0 },
+    log: () => {},
+  });
 
   console.log('— сценарий: агент пытается копать далеко, под плитой и bedrock —');
   const r = await s.agent.runGoal('добыть 3 coal_ore и алмаз', { maxIterations: 6 });
   for (const h of r.history) console.log('  ' + h.line);
   console.log('\n— отчёт —');
   console.log(JSON.stringify(s.report(), null, 2));
+  console.log('\nзнания: ' + JSON.stringify(s.knowledge.recipes.stats()));
+  console.log('туториалов: ' + s.knowledge.tutorials.stats().guides + ' | поиск: ' + (s.knowledge.search ? 'включён' : 'выключен'));
   return s;
 }
 
@@ -70,11 +123,15 @@ async function real() {
 
   const now = () => bot.clock?.time ?? Date.now();
   const world = worldFromBot(bot, { toVec });
+  const { createKnowledge } = await import('./index.js');
+  const knowledge = createKnowledge({ version: opt('version', 'latest'), log: () => {} });
+  if (knowledge.version.versionsNote) console.log(`[версия] ${knowledge.version.versionsNote}`);
+  const rules = knowledge.rules;
   const guard = new LogGate({ now });
   guard.attachChat((text) => bot._rawChat?.(text));
-  const gate = new FairPlayGate({ world, now, log: (m) => guard.once('gate', m), policy: { blockSlashCommands: !args.includes('--allow-commands') } });
-  const perception = new Perception({ world });
-  const auditor = new MotionAuditor({ world, now, log: (m) => guard.once('physics', m) });
+  const gate = new FairPlayGate({ world, rules, now, log: (m) => guard.once('gate', m), policy: { blockSlashCommands: !args.includes('--allow-commands') } });
+  const perception = new Perception({ world, rules });
+  const auditor = new MotionAuditor({ world, rules, now, log: (m) => guard.once('physics', m) });
 
   bot._rawChat = typeof bot.chat === 'function' ? bot.chat.bind(bot) : null;
   attachFairPlay(bot, { gate, perception, auditor, guard, toVec });
@@ -83,14 +140,33 @@ async function real() {
     baseUrl: opt('baseUrl', process.env.LLM_BASE_URL ?? 'https://api.openai.com/v1'),
     model: opt('model', process.env.LLM_MODEL ?? 'gpt-4o-mini'),
     apiKey: opt('key', process.env.OPENAI_API_KEY),
+    maxTokens: Number(opt('maxTokens', 700)),
+    stream: !args.includes('--no-stream'),
   });
   const role = opt('role') ? JSON.parse(readFileSync(opt('role'), 'utf8')) : null;
-  const s = createStack({ world, bot, transport, role, name: opt('username', 'faircraft'), dir: opt('dir', '.faircraft'), gate, perception, auditor, guard, brainOptions: { now } });
+  const { MOVEMENT } = await import('./autonomy.js');
+  const policy = {};
+  if (args.includes('--autonomy-off')) policy.autonomyMovements = MOVEMENT.OFF;
+  if (typeof opt('movements') === 'string') policy.autonomyMovements = opt('movements');
+  if (opt('approach-limit')) policy.approachLimit = Number(opt('approach-limit'));
+  if (args.includes('--no-automine')) policy.autoMine = false;
+  if (args.includes('--allow-model-movement')) policy.modelMovement = true;
+
+  const s = createStack({
+    world, bot, transport, role, rules, knowledge, policy,
+    name: opt('username', 'faircraft'), dir: opt('dir', '.faircraft'),
+    gate, perception, auditor, guard,
+    fast: !args.includes('--no-cache'),
+    stream: !args.includes('--no-stream'),
+    brainOptions: { now },
+  });
 
   await new Promise((resolve) => (bot.game?.lastStartup?.logs ? resolve() : bot.once('spawn', resolve)));
   if (opt('goal')) {
+    const t0 = Date.now();
     const r = await s.agent.runGoal(opt('goal'), { maxIterations: Number(opt('maxSteps', 12)) });
     console.log(r.history.map((h) => '  ' + h.line).join('\n'));
+    console.log(`цель за ${((Date.now() - t0) / 1000).toFixed(1)} с | скорость модели: ${JSON.stringify(s.brain?.speed?.() ?? {})}`);
   }
   if (opt('listen')) {
     bot.on('chat', (username, message) => { if (username !== bot.username) void s.agent.handle(`${username}: ${message}`); });
@@ -103,11 +179,15 @@ async function real() {
 }
 
 const onlyAudit = args.includes('--audit-only');
-if (args.includes('--demo')) {
+if (opt('recipes') || opt('plan') || opt('knowledge') || opt('guide') || opt('search')) {
+  await knowledgeMode();
+} else if (args.includes('--demo')) {
   const s = await demo();
   if (!onlyAudit) console.log('\nDemo ok. Реальный сервер: node src/cli.js --host localhost --port 55916 --goal "добыть 8 iron_ore"');
 } else if (args.includes('--host')) {
   await real();
 } else {
-  console.log('usage: node src/cli.js --demo | --host <server> [--port 25565 --username andy --goal "добыть 3 cobblestone" --model gpt-4o-mini]');
+  console.log('usage: node src/cli.js --demo | --host <server> [--port 25565 --username andy --goal "добыть 3 cobblestone" --model gpt-4o-mini --version 1.21.6]');
+  console.log('       node src/cli.js --recipes diamond_pickaxe | --plan iron_pickaxe | --guide diamond | --search "<запрос>" | --knowledge');
+  console.log('       автономия: --autonomy-off | --movements visible-only|free | --approach-limit 24 | --no-automine | --allow-model-movement');
 }

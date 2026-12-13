@@ -19,15 +19,39 @@ import { LogGate } from './brain/guard.js';
 import { KnowledgeBase } from './brain/memory.js';
 import { Session } from './brain/session.js';
 import { Agent } from './agent.js';
+import { Autonomy, MOVEMENT } from './autonomy.js';
 import { ToolRegistry } from './tools.js';
 import { VANILLA } from './fairness/rules.js';
+import { rulesFor, loadData } from './data/version.js';
+import { RecipeBook } from './data/recipes.js';
+import { TutorialLibrary } from './data/tutorials.js';
+import { createWebSearch } from './brain/websearch.js';
 
 export {
-  VANILLA, SimpleWorld, FairPlayGate, Perception, MotionAuditor,
+  VANILLA, SimpleWorld, FairPlayGate, Perception, MotionAuditor, Autonomy, MOVEMENT,
   Brain, LogGate, KnowledgeBase, Session, Agent, ToolRegistry,
+  rulesFor, loadData, RecipeBook, TutorialLibrary, createWebSearch,
 };
+export { ResponseCache } from './brain/cache.js';
 export { createFakeBot, FakeClock } from './body/fake.js';
-export { openaiTransport, fetchTransport } from './brain/transports.js';
+export { openaiTransport, fetchTransport, mockStreamTransport } from './brain/transports.js';
+
+/**
+ * Знания по версии: все рецепты + все туториалы + поиск в интернете.
+ * @param {string} version «1.8.9», «1.21.6», «26.1», «latest» — что угодно,
+ *   неизвестная версия разрешается в ближайшую датасета (versionsNote об этом скажет).
+ */
+export function createKnowledge({ version = 'latest', search = null, tutorials = null, log = () => {} } = {}) {
+  const data = loadData(version);
+  const recipes = new RecipeBook({ version: data.resolved, data });
+  return {
+    version: data,
+    rules: rulesFor(version),
+    recipes,
+    tutorials: tutorials ?? new TutorialLibrary(),
+    search: search === false ? null : (search ?? createWebSearch({ log })),
+  };
+}
 
 /** @returns {{gate,perception,auditor,brain,guard,kb,session,agent,tools,report}} */
 export function createStack({
@@ -37,8 +61,14 @@ export function createStack({
   name = 'andy',
   role = null,
   dir = '.faircraft',
-  rules = VANILLA,
-  policy = {},
+  rules = null,
+  version = process.env.MC_VERSION ?? 'latest',
+  knowledge: knowledgeIn = null,
+  search = null,
+  fast = true,
+  stream = true,
+  toolsVerbose = false,
+  policy: policyIn = {},
   mode = 'strict',
   guardOptions = {},
   brainOptions = {},
@@ -50,38 +80,75 @@ export function createStack({
 } = {}) {
   if (!bot) throw new Error('createStack: нужен bot (createFakeBot или mineflayer + attachFairPlay)');
 
+  // знания = версия игры → правила (рич/харднес) + книга рецептов + туториалы + поиск
+  const knowledge = knowledgeIn ?? createKnowledge({ version, search, log });
+  const rulesAll = rules ?? knowledge.rules ?? VANILLA;
+
+  const policy = {
+    // модель не ходит по своей команде; двигается только автономный слой тела
+    modelMovement: Boolean(role?.policy?.modelMovement ?? false),
+    // автономия: off | visible-only | free
+    autonomyMovements: role?.policy?.movements ?? MOVEMENT.VISIBLE_ONLY,
+    autoMine: role?.policy?.autoMine !== false,
+    approachLimit: role?.policy?.approachLimit ?? 16,
+    valuable: role?.policy?.valuable,
+    ...policyIn,
+  };
   const guard = guardIn ?? new LogGate({ now: clock?.now, ...guardOptions });
   const gate = gateIn ?? new FairPlayGate({
-    world, rules, policy, mode, log: (m) => guard.once('gate', m, { level: 'log' }),
+    world, rules: rulesAll, mode,
+    policy: { ...policyIn, approachAllowed: policy.autonomyMovements !== MOVEMENT.OFF },
+    log: (m) => guard.once('gate', m, { level: 'log' }),
     now: clock?.now,
   });
-  const perception = perceptionIn ?? new Perception({ world, rules, radius: role?.view?.radius ?? rules.view.radiusBlocks });
-  const auditor = auditorIn ?? new MotionAuditor({ world, rules, log: (m) => guard.once('physics', m, { level: 'log' }), now: clock?.now });
+  const perception = perceptionIn ?? new Perception({ world, rules: rulesAll, radius: role?.view?.radius ?? rulesAll.view.radiusBlocks });
+  const auditor = auditorIn ?? new MotionAuditor({ world, rules: rulesAll, log: (m) => guard.once('physics', m, { level: 'log' }), now: clock?.now });
   const kb = new KnowledgeBase({ dir: `${dir}/kb`, name: role?.kb ?? 'common' });
   const session = new Session({ dir: `${dir}/sessions`, name });
-  const brain = transport ? new Brain({ transport, guard, ...brainOptions, now: clock?.now }) : null;
-  const tools = new ToolRegistry(role?.tools ? CORE_WITH(role.tools) : undefined);
+  const brain = transport ? new Brain({ transport, guard, cache: fast ? undefined : false, ...brainOptions, now: clock?.now }) : null;
+  const tools = new ToolRegistry(undefined, { modelMovement: policy.modelMovement, knowledge: Boolean(knowledge.recipes) });
 
   gate.setState(bot.state?.() ?? {});
   if (typeof bot.onTick === 'function') {
     bot.onTick((s) => { gate.setState(s); auditor.tick(s); });
   }
 
-  const agent = new Agent({ name, role, bot, gate, perception, brain, kb, session, guard, tools, rules, log });
+  const autonomy = new Autonomy({
+    bot, gate, perception, kb, rules: rulesAll,
+    movements: policy.autonomyMovements,
+    autoMine: policy.autoMine,
+    valuable: policy.valuable,
+    approachLimit: policy.approachLimit,
+    log: (m) => guard.once('autonomy', m),
+  });
+  const agent = new Agent({
+    name, role, bot, gate, perception, brain, kb, session, guard, tools,
+    rules: rulesAll, policy, autonomy, log,
+    recipes: knowledge.recipes, search: knowledge.search, tutorials: knowledge.tutorials,
+    versionInfo: knowledge.version, stream, toolsVerbose,
+  });
 
   return {
-    bot, gate, perception, auditor, brain, guard, kb, session, agent, tools,
+    bot, gate, perception, auditor, brain, guard, kb, session, agent, tools, knowledge,
     report() {
       return {
         agent: name,
         fairness: gate.summary(),
         perception: { visible: perception.visible.size, xrayAttempts: perception.xrayAttempts, scans: perception.scans },
         physics: auditor.report(),
+        autonomy: autonomy.report(),
+        vision: { frames: perception.frames ?? 0, lastDiff: perception.lastDiff ?? null },
         noise: guard.counts(),
-        brain: brain ? { state: brain.state, calls: brain.calls, retries: brain.retries, outages: brain.outages.length } : 'нет LLM (только intents-слой)',
+        brain: brain ? { state: brain.state, calls: brain.calls, retries: brain.retries, outages: brain.outages.length, speed: brain.speed?.() ?? null } : 'нет LLM (только intents-слой)',
+        knowledge: {
+          version: knowledge.version?.resolved ?? version,
+          requested: knowledge.version?.requested ?? version,
+          recipes: knowledge.recipes?.stats?.() ?? null,
+          tutorials: knowledge.tutorials?.stats?.() ?? null,
+          search: knowledge.search ? 'включён (!search, !read)' : 'выключен',
+          note: knowledge.version?.versionsNote ?? null,
+        },
       };
     },
   };
 }
-
-function CORE_WITH(extraNames) { return undefined; } // резерв: профили могут сужать набор инструментов

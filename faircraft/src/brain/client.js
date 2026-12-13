@@ -9,6 +9,8 @@
  *   async ({ messages, system }) => ({ text })  или throw
  */
 
+import { ResponseCache } from './cache.js';
+
 export const BRAIN_STATE = { ONLINE: 'online', DEGRADED: 'degraded', OFFLINE: 'offline' };
 
 const sleepDefault = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -28,6 +30,9 @@ export class Brain {
     onStateChange = () => {},
     random = Math.random,
     trimOnContextError = true,
+    cache = null,
+    cacheTtlMs = 60000,
+    concurrency = 4,
   } = {}) {
     if (typeof transport !== 'function') throw new Error('Brain нужен transport(messages)');
     this.transport = transport;
@@ -53,6 +58,95 @@ export class Brain {
     this.waitedMs = 0;
     this.outages = [];
     this._outageStart = null;
+    this.cache = cache === false ? null : (cache ?? new ResponseCache({ ttlMs: cacheTtlMs, now }));
+    this.concurrency = concurrency;
+    this.metrics = { calls: 0, cached: 0, ms: 0, tokens: 0, firstTokenMs: 0, streams: 0 };
+  }
+
+  /** грубая, но честная мера скорости: токены ≈ слова; считаем по фактическому ответу */
+  static countTokens(text) { return String(text ?? '').split(/\s+/).filter(Boolean).length; }
+
+  /** параллельные вызовы с ограничением: команда из 4 агентов не ждёт последовательно */
+  async parallel(items, fn, limit = this.concurrency) {
+    const out = new Array(items.length);
+    let i = 0;
+    const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (i < items.length) {
+        const idx = i++;
+        out[idx] = await fn(items[idx], idx);
+      }
+    });
+    await Promise.all(workers);
+    return out;
+  }
+
+  /**
+   * Стриминг: ответ приходит чанками, агент видит первые токены сразу.
+   * Транспорт может сам отдать transport.stream(...) — иначе обычный complete.
+   */
+  async completeStream({ messages = [], system = null, onDelta = null, onLine = null, kind = 'plan' } = {}) {
+    const t0 = this.now();
+    this.metrics.calls++;
+    if (typeof this.transport.stream !== 'function') {
+      const r = await this.complete({ messages, system, kind });
+      if (r.ok) {
+        this.metrics.ms += this.now() - t0;
+        this.metrics.tokens += Brain.countTokens(r.text);
+        this.metrics.firstTokenMs = this.now() - t0;
+        onDelta?.(r.text);
+      }
+      return { ...r, firstTokenMs: this.now() - t0, tokensPerSecond: 0 };
+    }
+    let text = '';
+    let first = null;
+    let buf = '';
+    const flushLines = async (final = false) => {
+      if (!onLine) return;
+      let at;
+      while ((at = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, at);
+        buf = buf.slice(at + 1);
+        await onLine(line);
+      }
+      if (final && buf.trim()) { await onLine(buf); buf = ''; }
+    };
+    try {
+      for await (const chunk of this.transport.stream({ messages, system, kind })) {
+        if (first == null) first = this.now() - t0;
+        text += chunk;
+        buf += chunk;
+        await onDelta?.(chunk);
+        await flushLines();
+      }
+      await flushLines(true);
+    } catch (err) {
+      const r = await this.complete({ messages, system, kind });
+      return { ...r, fellBackFromStream: true };
+    }
+    const ms = Math.max(1, this.now() - t0);
+    const tokens = Brain.countTokens(text);
+    this.metrics.streams++;
+    this.metrics.ms += ms;
+    this.metrics.tokens += tokens;
+    this.metrics.firstTokenMs = first ?? ms;
+    if (this.openedAt != null) { this.failures = 0; this.openedAt = null; this.#setState(BRAIN_STATE.ONLINE, 'stream-ok'); }
+    return { ok: true, text, tokensPerSecond: +(tokens / (ms / 1000)).toFixed(1), firstTokenMs: first ?? ms, ms };
+  }
+
+  supportsStream() { return typeof this.transport?.stream === 'function'; }
+
+  /** сводка скорости для `--fast` и отчётов */
+  speed() {
+    const ms = Math.max(1, this.metrics.ms);
+    return {
+      calls: this.metrics.calls,
+      cached: this.metrics.cached,
+      streams: this.metrics.streams,
+      hitRate: this.metrics.calls ? +(this.metrics.cached / this.metrics.calls).toFixed(2) : 0,
+      tokensPerSecond: +(this.metrics.tokens / (ms / 1000)).toFixed(1),
+      avgCallMs: Math.round(ms / Math.max(1, this.metrics.calls)),
+      firstTokenMs: this.metrics.streams ? Math.round(this.metrics.firstTokenMs / this.metrics.streams) : null,
+    };
   }
 
   get online() { return this.state === BRAIN_STATE.ONLINE; }
@@ -80,7 +174,13 @@ export class Brain {
   /**
    * @returns {{ok:true, text:string, attempts:number} | {ok:false, code:string, reason:string, attempts:number}}
    */
-  async complete({ messages = [], system = null, kind = 'chat' } = {}) {
+  async complete({ messages = [], system = null, kind = 'chat', state = null, useCache = true } = {}) {
+    const t0 = this.now();
+    const cacheKey = (this.cache && useCache) ? ResponseCache.key({ system: system ?? '', messages, stateHash: state == null ? '' : ResponseCache.stateHash(state) }) : null;
+    if (cacheKey) {
+      const hit = this.cache.get(cacheKey);
+      if (hit) { this.metrics.calls++; this.metrics.cached++; return { ...hit, cached: true }; }
+    }
     if (this.#breakerOpen()) {
       const wait = Math.ceil((this.breakerCoolMs - (this.now() - this.openedAt)) / 1000);
       this. #notify('brain', `LLM недоступен, пробую через ${wait} с (${this.lastError})`);
@@ -105,7 +205,12 @@ export class Brain {
         this.lastError = null;
         this._outageStart = null;
         this.#setState(BRAIN_STATE.ONLINE, 'ok');
-        return { ok: true, text, attempts: attempt };
+        const out = { ok: true, text, attempts: attempt, ms: this.now() - t0 };
+        this.metrics.calls++;
+        this.metrics.ms += Math.max(0, this.now() - t0);
+        this.metrics.tokens += Brain.countTokens(text);
+        if (cacheKey) this.cache.set(cacheKey, out);
+        return out;
       } catch (err) {
         const reason = shorten(err?.message ?? String(err));
         this.lastError = reason;

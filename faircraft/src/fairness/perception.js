@@ -23,6 +23,24 @@ export class Perception {
     this.xrayAttempts = 0;
   }
 
+  /**
+   * Автообновление: вызывается телом каждый тик (см. Autonomy.step / attachFairPlay),
+   * модель просит об этом командой НЕ может — зрения как команды больше нет.
+   * Возвращает снимок плюс дельту: что появилось и исчезло с прошлого тика.
+   */
+  refresh(botOrState) {
+    const state = typeof botOrState?.state === 'function' ? botOrState.state() : botOrState;
+    const before = new Set(this.visible.keys());
+    const snap = this.observe(state);
+    const after = new Set(this.visible.keys());
+    const appeared = [...after].filter((k) => !before.has(k));
+    const disappeared = [...before].filter((k) => !after.has(k));
+    const valuables = [...this.visible.values()].filter((b) => /_ore$|ancient_debris|glowstone|obsidian/.test(String(b.name)));
+    this.frames = (this.frames ?? 0) + 1;
+    this.lastDiff = { appeared, disappeared, at: this.frames };
+    return { ...snap, valuables, appeared, disappeared, frame: this.frames };
+  }
+
   /** обновить множество видимых клеток из текущей позы игрока */
   observe(state) {
     const { feet, sneaking } = state;
@@ -50,6 +68,7 @@ export class Perception {
     }
     this.visible = new Map(found);
     this.scans++;
+    this.pose = { feet: state.feet, sneaking: state.sneaking };
     return this.snapshot();
   }
 

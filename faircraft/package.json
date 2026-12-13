@@ -15,7 +15,8 @@
   "scripts": {
     "test": "node --test test/*.test.js",
     "agent": "node src/cli.js",
-    "audit": "node src/cli.js --audit-only"
+    "audit": "node src/cli.js --audit-only",
+    "recipes": "node src/cli.js --recipes"
   },
   "peerDependencies": {
     "mineflayer": "^4.39.1"
@@ -27,6 +28,7 @@
   },
   "license": "MIT",
   "dependencies": {
-    "mineflayer-pathfinder": "^2.4.5"
+    "mineflayer-pathfinder": "^2.4.5",
+    "minecraft-data": "^3.120.0"
   }
 }
