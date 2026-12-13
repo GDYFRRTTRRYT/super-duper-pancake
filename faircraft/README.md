@@ -429,11 +429,19 @@ cd faircraft && npm publish --access public      # имя в npm может бы
 #    б) поставить из git-репозитория, если faircraft станет отдельным репо:
 npm install github:<твой-логин>/faircraft
 
+# 3b) Вынести пакет в отдельный репозиторий (например AI_minecraft_integration)
+bash faircraft/scripts/split-repo.sh          # соберёт ../AI_minecraft_integration с тегом
+gh repo create AI_minecraft_integration --public --source ../AI_minecraft_integration --push
+
 # 4) Только знания, без сервера и без модели (работает сразу после npm install)
 node src/cli.js --knowledge --version 26.1
 node src/cli.js --plan iron_pickaxe --version 1.21.6
 node src/cli.js --guide diamond
 ```
+
+> Создание репозитория из песочницы сессии недоступно: токен GitHub в ней scoped на текущий
+> репозиторий (`createRepository` → «Resource not accessible by integration»). Поэтому
+> `scripts/split-repo.sh` готовит автономный репозиторий локально, а `gh repo create` запускаешь ты.
 
 > Примечание про ассеты релиза: бинарные вложения в GitHub Releases грузятся на
 > `uploads.github.com`, а эта песочница разрешает только `github.com`, `codeload.github.com`,
