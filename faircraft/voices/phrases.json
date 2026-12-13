@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "note": "Канонический набор реплик озвучки. npm run voices:make синтезирует из этого файла аудио в voices/<lang>/<id>.<ext> и обновляет voices/manifest.json. Свои записи кладите в voices/inbox/ и запускайте npm run voices:import.",
+  "intents": ["chat", "greet", "mining", "found", "crafted", "stuck", "blocked_by_rule", "danger", "eating", "task_done", "brain_offline", "secondary"],
+  "lines": {
+    "ru": {
+      "greet": "Привет, я {name}. Играю честно, без читов.",
+      "mining": "Копай-ка. Вижу {block}.",
+      "found": "О! Это {block}. Забираю.",
+      "crafted": "Готово: {item}.",
+      "stuck": "Я застрял. Нужна подсказка.",
+      "blocked_by_rule": "Так нельзя: это было бы читом.",
+      "danger": "Осторожно, рядом моб.",
+      "eating": "Поем немного.",
+      "task_done": "Задача выполнена.",
+      "brain_offline": "Мой мозг временно недоступен, я подожду.",
+      "secondary": "Основной мозг не отвечает, продолжаю сам."
+    },
+    "en": {
+      "greet": "Hi, I am {name}. I play fair, no cheats.",
+      "mining": "Digging. I can see {block}.",
+      "found": "Oh, that is {block}. Taking it.",
+      "crafted": "Done: {item}.",
+      "stuck": "I am stuck. Need a hint.",
+      "blocked_by_rule": "That is not allowed — it would be a cheat.",
+      "danger": "Careful, a mob is close.",
+      "eating": "Let me eat something.",
+      "task_done": "Task complete.",
+      "brain_offline": "My brain is offline for a moment, I will wait.",
+      "secondary": "The main brain is not answering, I am finishing this myself."
+    },
+    "de": {
+      "greet": "Hallo, ich bin {name}. Ich spiele fair, ohne Cheats.",
+      "mining": "Ich grabe. Ich sehe {block}.",
+      "found": "Oh, das ist {block}. Ich nehme es.",
+      "crafted": "Fertig: {item}.",
+      "stuck": "Ich stecke fest. Brauche einen Hinweis.",
+      "blocked_by_rule": "Das geht nicht — das wäre ein Cheat.",
+      "danger": "Vorsicht, ein Monster ist nah.",
+      "eating": "Ich esse kurz.",
+      "task_done": "Aufgabe erledigt.",
+      "brain_offline": "Mein Gehirn ist kurz offline, ich warte.",
+      "secondary": "Das Hauptgehirn antwortet nicht, ich mache es allein fertig."
+    },
+    "uk": {
+      "greet": "Привіт, я {name}. Граю чесно, без чітів.",
+      "mining": "Копаю. Бачу {block}.",
+      "found": "О, це {block}. Забираю.",
+      "crafted": "Готово: {item}.",
+      "stuck": "Я застряг. Потрібна підказка.",
+      "blocked_by_rule": "Так не можна — це було б читом.",
+      "danger": "Обережно, поруч моб.",
+      "eating": "Трохи поїм.",
+      "task_done": "Завдання виконано.",
+      "brain_offline": "Мій мозок тимчасово недоступний, я зачекаю.",
+      "secondary": "Основний мозок не відповідає, я закінчу сам."
+    },
+    "tr": {
+      "greet": "Merhaba, ben {name}. Hile yapmadan oynarım.",
+      "mining": "Kazıyorum. {block} görüyorum.",
+      "found": "Bu {block}. Alıyorum.",
+      "crafted": "Bitti: {item}.",
+      "stuck": "Takıldım. İpucu lazım.",
+      "blocked_by_rule": "Bu olmaz — hile olurdu.",
+      "danger": "Dikkat, yakında bir yaratık var.",
+      "eating": "Biraz yiyeyim.",
+      "task_done": "Görev tamam.",
+      "brain_offline": "Beynim geçici olarak çevrimdışı, bekliyorum.",
+      "secondary": "Ana beyin cevap vermiyor, ben bitiriyorum."
+    }
+  }
+}

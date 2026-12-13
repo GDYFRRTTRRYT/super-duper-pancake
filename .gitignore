@@ -3,3 +3,6 @@ __pycache__/
 vendor/
 faircraft/node_modules/
 .faircraft/
+voices/cache/
+voices/inbox/**
+!voices/inbox/README.md

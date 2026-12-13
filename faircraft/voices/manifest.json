@@ -1,0 +1,774 @@
+{
+  "version": 1,
+  "lines": [
+    {
+      "id": "greet",
+      "lang": "ru",
+      "voiceTag": "ru-RU",
+      "text": "Привет, я {name}. Играю честно, без читов.",
+      "vars": [
+        "name"
+      ],
+      "intent": [
+        "greet"
+      ],
+      "emotion": "neutral",
+      "file": "ru/greet.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "mining",
+      "lang": "ru",
+      "voiceTag": "ru-RU",
+      "text": "Копай-ка. Вижу {block}.",
+      "vars": [
+        "block"
+      ],
+      "intent": [
+        "mining"
+      ],
+      "emotion": "neutral",
+      "file": null,
+      "by": "planned"
+    },
+    {
+      "id": "found",
+      "lang": "ru",
+      "voiceTag": "ru-RU",
+      "text": "О! Это {block}. Забираю.",
+      "vars": [
+        "block"
+      ],
+      "intent": [
+        "found"
+      ],
+      "emotion": "joy",
+      "file": null,
+      "by": "planned"
+    },
+    {
+      "id": "crafted",
+      "lang": "ru",
+      "voiceTag": "ru-RU",
+      "text": "Готово: {item}.",
+      "vars": [
+        "item"
+      ],
+      "intent": [
+        "crafted"
+      ],
+      "emotion": "neutral",
+      "file": null,
+      "by": "planned"
+    },
+    {
+      "id": "stuck",
+      "lang": "ru",
+      "voiceTag": "ru-RU",
+      "text": "Я застрял. Нужна подсказка.",
+      "vars": [],
+      "intent": [
+        "stuck"
+      ],
+      "emotion": "neutral",
+      "file": "ru/stuck.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "blocked_by_rule",
+      "lang": "ru",
+      "voiceTag": "ru-RU",
+      "text": "Так нельзя: это было бы читом.",
+      "vars": [],
+      "intent": [
+        "blocked_by_rule"
+      ],
+      "emotion": "neutral",
+      "file": "ru/blocked_by_rule.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "danger",
+      "lang": "ru",
+      "voiceTag": "ru-RU",
+      "text": "Осторожно, рядом моб.",
+      "vars": [],
+      "intent": [
+        "danger"
+      ],
+      "emotion": "alarm",
+      "file": "ru/danger.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "eating",
+      "lang": "ru",
+      "voiceTag": "ru-RU",
+      "text": "Поем немного.",
+      "vars": [],
+      "intent": [
+        "eating"
+      ],
+      "emotion": "neutral",
+      "file": "ru/eating.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "task_done",
+      "lang": "ru",
+      "voiceTag": "ru-RU",
+      "text": "Задача выполнена.",
+      "vars": [],
+      "intent": [
+        "task_done"
+      ],
+      "emotion": "neutral",
+      "file": "ru/task_done.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "brain_offline",
+      "lang": "ru",
+      "voiceTag": "ru-RU",
+      "text": "Мой мозг временно недоступен, я подожду.",
+      "vars": [],
+      "intent": [
+        "brain_offline"
+      ],
+      "emotion": "neutral",
+      "file": "ru/brain_offline.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "secondary",
+      "lang": "ru",
+      "voiceTag": "ru-RU",
+      "text": "Основной мозг не отвечает, продолжаю сам.",
+      "vars": [],
+      "intent": [
+        "secondary"
+      ],
+      "emotion": "neutral",
+      "file": "ru/secondary.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "greet",
+      "lang": "en",
+      "voiceTag": "en-US",
+      "text": "Hi, I am {name}. I play fair, no cheats.",
+      "vars": [
+        "name"
+      ],
+      "intent": [
+        "greet"
+      ],
+      "emotion": "neutral",
+      "file": "en/greet.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "mining",
+      "lang": "en",
+      "voiceTag": "en-US",
+      "text": "Digging. I can see {block}.",
+      "vars": [
+        "block"
+      ],
+      "intent": [
+        "mining"
+      ],
+      "emotion": "neutral",
+      "file": null,
+      "by": "planned"
+    },
+    {
+      "id": "found",
+      "lang": "en",
+      "voiceTag": "en-US",
+      "text": "Oh, that is {block}. Taking it.",
+      "vars": [
+        "block"
+      ],
+      "intent": [
+        "found"
+      ],
+      "emotion": "joy",
+      "file": null,
+      "by": "planned"
+    },
+    {
+      "id": "crafted",
+      "lang": "en",
+      "voiceTag": "en-US",
+      "text": "Done: {item}.",
+      "vars": [
+        "item"
+      ],
+      "intent": [
+        "crafted"
+      ],
+      "emotion": "neutral",
+      "file": null,
+      "by": "planned"
+    },
+    {
+      "id": "stuck",
+      "lang": "en",
+      "voiceTag": "en-US",
+      "text": "I am stuck. Need a hint.",
+      "vars": [],
+      "intent": [
+        "stuck"
+      ],
+      "emotion": "neutral",
+      "file": "en/stuck.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "blocked_by_rule",
+      "lang": "en",
+      "voiceTag": "en-US",
+      "text": "That is not allowed — it would be a cheat.",
+      "vars": [],
+      "intent": [
+        "blocked_by_rule"
+      ],
+      "emotion": "neutral",
+      "file": "en/blocked_by_rule.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "danger",
+      "lang": "en",
+      "voiceTag": "en-US",
+      "text": "Careful, a mob is close.",
+      "vars": [],
+      "intent": [
+        "danger"
+      ],
+      "emotion": "alarm",
+      "file": "en/danger.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "eating",
+      "lang": "en",
+      "voiceTag": "en-US",
+      "text": "Let me eat something.",
+      "vars": [],
+      "intent": [
+        "eating"
+      ],
+      "emotion": "neutral",
+      "file": "en/eating.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "task_done",
+      "lang": "en",
+      "voiceTag": "en-US",
+      "text": "Task complete.",
+      "vars": [],
+      "intent": [
+        "task_done"
+      ],
+      "emotion": "neutral",
+      "file": "en/task_done.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "brain_offline",
+      "lang": "en",
+      "voiceTag": "en-US",
+      "text": "My brain is offline for a moment, I will wait.",
+      "vars": [],
+      "intent": [
+        "brain_offline"
+      ],
+      "emotion": "neutral",
+      "file": "en/brain_offline.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "secondary",
+      "lang": "en",
+      "voiceTag": "en-US",
+      "text": "The main brain is not answering, I am finishing this myself.",
+      "vars": [],
+      "intent": [
+        "secondary"
+      ],
+      "emotion": "neutral",
+      "file": "en/secondary.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "greet",
+      "lang": "de",
+      "voiceTag": "de-DE",
+      "text": "Hallo, ich bin {name}. Ich spiele fair, ohne Cheats.",
+      "vars": [
+        "name"
+      ],
+      "intent": [
+        "greet"
+      ],
+      "emotion": "neutral",
+      "file": "de/greet.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "mining",
+      "lang": "de",
+      "voiceTag": "de-DE",
+      "text": "Ich grabe. Ich sehe {block}.",
+      "vars": [
+        "block"
+      ],
+      "intent": [
+        "mining"
+      ],
+      "emotion": "neutral",
+      "file": null,
+      "by": "planned"
+    },
+    {
+      "id": "found",
+      "lang": "de",
+      "voiceTag": "de-DE",
+      "text": "Oh, das ist {block}. Ich nehme es.",
+      "vars": [
+        "block"
+      ],
+      "intent": [
+        "found"
+      ],
+      "emotion": "joy",
+      "file": null,
+      "by": "planned"
+    },
+    {
+      "id": "crafted",
+      "lang": "de",
+      "voiceTag": "de-DE",
+      "text": "Fertig: {item}.",
+      "vars": [
+        "item"
+      ],
+      "intent": [
+        "crafted"
+      ],
+      "emotion": "neutral",
+      "file": null,
+      "by": "planned"
+    },
+    {
+      "id": "stuck",
+      "lang": "de",
+      "voiceTag": "de-DE",
+      "text": "Ich stecke fest. Brauche einen Hinweis.",
+      "vars": [],
+      "intent": [
+        "stuck"
+      ],
+      "emotion": "neutral",
+      "file": "de/stuck.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "blocked_by_rule",
+      "lang": "de",
+      "voiceTag": "de-DE",
+      "text": "Das geht nicht — das wäre ein Cheat.",
+      "vars": [],
+      "intent": [
+        "blocked_by_rule"
+      ],
+      "emotion": "neutral",
+      "file": "de/blocked_by_rule.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "danger",
+      "lang": "de",
+      "voiceTag": "de-DE",
+      "text": "Vorsicht, ein Monster ist nah.",
+      "vars": [],
+      "intent": [
+        "danger"
+      ],
+      "emotion": "alarm",
+      "file": "de/danger.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "eating",
+      "lang": "de",
+      "voiceTag": "de-DE",
+      "text": "Ich esse kurz.",
+      "vars": [],
+      "intent": [
+        "eating"
+      ],
+      "emotion": "neutral",
+      "file": "de/eating.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "task_done",
+      "lang": "de",
+      "voiceTag": "de-DE",
+      "text": "Aufgabe erledigt.",
+      "vars": [],
+      "intent": [
+        "task_done"
+      ],
+      "emotion": "neutral",
+      "file": "de/task_done.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "brain_offline",
+      "lang": "de",
+      "voiceTag": "de-DE",
+      "text": "Mein Gehirn ist kurz offline, ich warte.",
+      "vars": [],
+      "intent": [
+        "brain_offline"
+      ],
+      "emotion": "neutral",
+      "file": "de/brain_offline.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "secondary",
+      "lang": "de",
+      "voiceTag": "de-DE",
+      "text": "Das Hauptgehirn antwortet nicht, ich mache es allein fertig.",
+      "vars": [],
+      "intent": [
+        "secondary"
+      ],
+      "emotion": "neutral",
+      "file": "de/secondary.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "greet",
+      "lang": "uk",
+      "voiceTag": "uk-UA",
+      "text": "Привіт, я {name}. Граю чесно, без чітів.",
+      "vars": [
+        "name"
+      ],
+      "intent": [
+        "greet"
+      ],
+      "emotion": "neutral",
+      "file": "uk/greet.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "mining",
+      "lang": "uk",
+      "voiceTag": "uk-UA",
+      "text": "Копаю. Бачу {block}.",
+      "vars": [
+        "block"
+      ],
+      "intent": [
+        "mining"
+      ],
+      "emotion": "neutral",
+      "file": null,
+      "by": "planned"
+    },
+    {
+      "id": "found",
+      "lang": "uk",
+      "voiceTag": "uk-UA",
+      "text": "О, це {block}. Забираю.",
+      "vars": [
+        "block"
+      ],
+      "intent": [
+        "found"
+      ],
+      "emotion": "joy",
+      "file": null,
+      "by": "planned"
+    },
+    {
+      "id": "crafted",
+      "lang": "uk",
+      "voiceTag": "uk-UA",
+      "text": "Готово: {item}.",
+      "vars": [
+        "item"
+      ],
+      "intent": [
+        "crafted"
+      ],
+      "emotion": "neutral",
+      "file": null,
+      "by": "planned"
+    },
+    {
+      "id": "stuck",
+      "lang": "uk",
+      "voiceTag": "uk-UA",
+      "text": "Я застряг. Потрібна підказка.",
+      "vars": [],
+      "intent": [
+        "stuck"
+      ],
+      "emotion": "neutral",
+      "file": "uk/stuck.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "blocked_by_rule",
+      "lang": "uk",
+      "voiceTag": "uk-UA",
+      "text": "Так не можна — це було б читом.",
+      "vars": [],
+      "intent": [
+        "blocked_by_rule"
+      ],
+      "emotion": "neutral",
+      "file": "uk/blocked_by_rule.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "danger",
+      "lang": "uk",
+      "voiceTag": "uk-UA",
+      "text": "Обережно, поруч моб.",
+      "vars": [],
+      "intent": [
+        "danger"
+      ],
+      "emotion": "alarm",
+      "file": "uk/danger.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "eating",
+      "lang": "uk",
+      "voiceTag": "uk-UA",
+      "text": "Трохи поїм.",
+      "vars": [],
+      "intent": [
+        "eating"
+      ],
+      "emotion": "neutral",
+      "file": "uk/eating.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "task_done",
+      "lang": "uk",
+      "voiceTag": "uk-UA",
+      "text": "Завдання виконано.",
+      "vars": [],
+      "intent": [
+        "task_done"
+      ],
+      "emotion": "neutral",
+      "file": "uk/task_done.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "brain_offline",
+      "lang": "uk",
+      "voiceTag": "uk-UA",
+      "text": "Мій мозок тимчасово недоступний, я зачекаю.",
+      "vars": [],
+      "intent": [
+        "brain_offline"
+      ],
+      "emotion": "neutral",
+      "file": "uk/brain_offline.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "secondary",
+      "lang": "uk",
+      "voiceTag": "uk-UA",
+      "text": "Основний мозок не відповідає, я закінчу сам.",
+      "vars": [],
+      "intent": [
+        "secondary"
+      ],
+      "emotion": "neutral",
+      "file": "uk/secondary.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "greet",
+      "lang": "tr",
+      "voiceTag": "tr-TR",
+      "text": "Merhaba, ben {name}. Hile yapmadan oynarım.",
+      "vars": [
+        "name"
+      ],
+      "intent": [
+        "greet"
+      ],
+      "emotion": "neutral",
+      "file": "tr/greet.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "mining",
+      "lang": "tr",
+      "voiceTag": "tr-TR",
+      "text": "Kazıyorum. {block} görüyorum.",
+      "vars": [
+        "block"
+      ],
+      "intent": [
+        "mining"
+      ],
+      "emotion": "neutral",
+      "file": null,
+      "by": "planned"
+    },
+    {
+      "id": "found",
+      "lang": "tr",
+      "voiceTag": "tr-TR",
+      "text": "Bu {block}. Alıyorum.",
+      "vars": [
+        "block"
+      ],
+      "intent": [
+        "found"
+      ],
+      "emotion": "joy",
+      "file": null,
+      "by": "planned"
+    },
+    {
+      "id": "crafted",
+      "lang": "tr",
+      "voiceTag": "tr-TR",
+      "text": "Bitti: {item}.",
+      "vars": [
+        "item"
+      ],
+      "intent": [
+        "crafted"
+      ],
+      "emotion": "neutral",
+      "file": null,
+      "by": "planned"
+    },
+    {
+      "id": "stuck",
+      "lang": "tr",
+      "voiceTag": "tr-TR",
+      "text": "Takıldım. İpucu lazım.",
+      "vars": [],
+      "intent": [
+        "stuck"
+      ],
+      "emotion": "neutral",
+      "file": "tr/stuck.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "blocked_by_rule",
+      "lang": "tr",
+      "voiceTag": "tr-TR",
+      "text": "Bu olmaz — hile olurdu.",
+      "vars": [],
+      "intent": [
+        "blocked_by_rule"
+      ],
+      "emotion": "neutral",
+      "file": "tr/blocked_by_rule.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "danger",
+      "lang": "tr",
+      "voiceTag": "tr-TR",
+      "text": "Dikkat, yakında bir yaratık var.",
+      "vars": [],
+      "intent": [
+        "danger"
+      ],
+      "emotion": "alarm",
+      "file": "tr/danger.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "eating",
+      "lang": "tr",
+      "voiceTag": "tr-TR",
+      "text": "Biraz yiyeyim.",
+      "vars": [],
+      "intent": [
+        "eating"
+      ],
+      "emotion": "neutral",
+      "file": "tr/eating.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "task_done",
+      "lang": "tr",
+      "voiceTag": "tr-TR",
+      "text": "Görev tamam.",
+      "vars": [],
+      "intent": [
+        "task_done"
+      ],
+      "emotion": "neutral",
+      "file": "tr/task_done.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "brain_offline",
+      "lang": "tr",
+      "voiceTag": "tr-TR",
+      "text": "Beynim geçici olarak çevrimdışı, bekliyorum.",
+      "vars": [],
+      "intent": [
+        "brain_offline"
+      ],
+      "emotion": "neutral",
+      "file": "tr/brain_offline.mp3",
+      "by": "planned"
+    },
+    {
+      "id": "secondary",
+      "lang": "tr",
+      "voiceTag": "tr-TR",
+      "text": "Ana beyin cevap vermiyor, ben bitiriyorum.",
+      "vars": [],
+      "intent": [
+        "secondary"
+      ],
+      "emotion": "neutral",
+      "file": "tr/secondary.mp3",
+      "by": "planned"
+    }
+  ],
+  "updatedAt": "2026-12-13T17:52:45.418Z",
+  "engines": {
+    "openai": "OpenAI-совместимый TTS (baseUrl + ключ)",
+    "edge": "python -m pip install edge-tts",
+    "system": "macOS: say · Linux: espeak-ng/espeak · Windows: PowerShell",
+    "none": "озвучка выключена"
+  },
+  "defaultLangs": [
+    "ru",
+    "en",
+    "de",
+    "uk",
+    "tr"
+  ]
+}

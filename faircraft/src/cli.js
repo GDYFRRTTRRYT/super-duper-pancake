@@ -176,6 +176,9 @@ async function real() {
 
   const s = createStack({
     world, bot, transport, role, rules, knowledge, policy,
+    language: opt('language', process.env.FAIRCRAFT_LANGUAGE ?? 'ru'),
+    tts: args.includes('--no-voice') ? { enabled: false }
+      : { engine: opt('tts-engine', 'auto'), speakModel: typeof opt('speak-model') === 'string' ? opt('speak-model') : null, voiceDir: opt('voice-dir', 'voices') },
     name: opt('username', 'faircraft'), dir: opt('dir', '.faircraft'),
     gate, perception, auditor, guard,
     fast: !args.includes('--no-cache'),
@@ -215,6 +218,8 @@ if (opt('recipes') || opt('plan') || opt('knowledge') || opt('guide') || opt('se
 } else {
   console.log('usage: node src/cli.js --demo | --host <server> [--port 25565 --username andy --goal "добыть 3 cobblestone" --model gpt-4o-mini --version 1.21.6]');
   console.log('       node src/cli.js --recipes diamond_pickaxe | --plan iron_pickaxe | --guide diamond | --search "<запрос>" | --knowledge');
+  console.log('       язык/озвучка: --language ru|en|de|uk|tr | --tts-engine auto|openai|edge|system|none | --speak-model openai/tts-1/echo | --no-voice | --voice-dir voices');
+  console.log('       реплики: npm run voices:make (синтез) · npm run voices:import (чужие файлы из voices/inbox/) · npm run voices:list');
   console.log('       офлайн: --offline secondary|idle|fallback | --secondary-off | --secondary-model qwen2.5-coder:7b --secondary-base http://127.0.0.1:11434/v1');
   console.log('       автономия: --autonomy-off | --movements visible-only|free | --approach-limit 24 | --no-automine | --allow-model-movement');
 }

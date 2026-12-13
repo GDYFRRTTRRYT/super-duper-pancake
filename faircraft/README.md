@@ -35,6 +35,8 @@ node src/cli.js --host localhost --port 25565 --version 1.21.6 --goal "добы�
 │   │   ├── guard.js       LogGate: одна строка на класс ошибки
 │   │   ├── websearch.js   поиск туториалов в интернете (allow-list, кэш, untrusted)
 │   │   └── secondary.js   второй ИИ: планировщик + свой LLM-контур на время простоя основного
+│   ├── i18n.js       ru/en/de/uk/tr: промпт, команды, отказы, voiceTag
+│   └── tts.js        озвучка: библиотека клипов voices/ + синтез (openai/edge/system)
 │   │   ├── memory.js      KnowledgeBase: skills/lessons/episodes
 │   │   ├── session.js     история и состояние (сессия переживает рестарт)
 │   │   └── intents.js     детерминированный слой, когда модели нет
@@ -46,8 +48,10 @@ node src/cli.js --host localhost --port 25565 --version 1.21.6 --goal "добы�
 │   ├── agent.js      цикл: наблюдение → план (стримом) → легальные действия → уроки
 │   ├── adapters/     мост в mindcraft: его код, но в нашей клетке
 │   └── index.js      createStack / createKnowledge — всё собрано
+├── voices/           реплики озвучки: phrases.json, manifest.json, inbox/ для чужих файлов
+├── scripts/          make-voices.js · import-voices.js · list-voices.js
 ├── roles/            профили-примеры
-└── test/             75 тестов node:test (гейт/агент/адаптер 34, знания 18, скорость 9, офлайн 7, второй ИИ 7)
+└── test/             81 тест node:test (гейт/агент/адаптер 34, знания 18, скорость 9, офлайн 7, второй ИИ 7, язык+озвучка 6)
 ```
 
 ---
@@ -234,6 +238,54 @@ LLM_BASE_URL=http://127.0.0.1:11434/v1 LLM_MODEL=qwen2.5-coder:7b \
 
 ---
 
+## Язык и озвучка (как в mindcraft)
+
+Язык выбирается одной настройкой — как `settings.language` в mindcraft, но у нас свои тексты
+правил, описаний команд и отказов, а не только переводчик чата:
+
+```bash
+node src/cli.js --host localhost --goal "добыть 6 iron_ore" --language ru
+node src/cli.js --host localhost --language de          # Deutsche Regeln im Prompt
+node src/cli.js --host localhost --language en --tts-engine edge
+```
+
+```js
+createStack({ bot, world, transport, language: 'de', tts: { enabled: true, engine: 'auto' } });
+```
+
+| Что зависит от языка | Где |
+|---|---|
+| системный промпт (кто я, правила мира, зрение, формат ответа) | `src/i18n.js` → `prompt.*` |
+| описания команд для модели | `i18n.toolHelp(name)` (в `tools.describe({ i18n })`) |
+| тексты отказов гейта, которые возвращаются модели | `i18n.verdict(verdict)` по `code` |
+| фразы про простой мозга и второго ИИ | `prompt.brainIdle / brainBack / secondaryDone` |
+| язык TTS и подбор клипов | `voiceTag` (`ru-RU`, `de-DE`, …) + `voices/manifest.json` |
+
+Языки: **ru, en, de, uk, tr** (`LANGUAGE_LIST`). Неизвестный код → `en` (не молчание и не падение).
+В ролевом JSON можно задать `{"language": "de", "speak_model": "openai/tts-1/echo"}` — как в профилях mindcraft.
+
+### Озвучка
+
+`src/tts.js` + папка `voices/` — это аналог `speak_model` из mindcraft, но с библиотекой
+готовых реплик, которые может положить **кто угодно**:
+
+```bash
+npm run voices:make  -- --lang ru,en --engine auto     # синтез из voices/phrases.json
+npm run voices:make  -- --engine dry                  # только план в манифест (работает без сети)
+npm run voices:import                                 # забрать чужие файлы из voices/inbox/
+npm run voices:list                                   # что есть, чего не хватает
+```
+
+* приоритет: готовый клип из `voices/<lang>/<id>.<ext>` → синтез на лету (`openai` `/audio/speech`,
+  `edge-tts`, системный `say`/`espeak-ng`) → тихий no-op;
+* очередь одна (реплики не накладываются), переполнение сбрасывается, при недоступном движке
+  агент **молчит**, а не пишет ошибки в чат;
+* строки с переменными (`{block}`, `{item}`) помечаются `file: null` и синтезируются на лету,
+  статичные (`greet`, `task_done`) — берутся из библиотеки;
+* приём чужих записей: `voices/inbox/<lang>/<id>.wav` + `<id>.txt`, затем `npm run voices:import`
+  (копирует в `voices/<lang>/`, дописывает `voices/manifest.json`, дубликаты пропускает, `--force` перезапишет).
+  Можно принять и готовый `pack.json` — `npm run voices:import -- --from pack.json --json`.
+
 ## Второй ИИ, если основной лёг (по умолчанию включён)
 
 Когда GPT/Claude/локальная модель недоступна, агент **не стоит и не спамит** — поднимается
@@ -358,17 +410,17 @@ node src/cli.js --host localhost --port 25565   # без --goal: агент са
 ## Скачать и запустить
 
 Пакет лежит в подпапке `faircraft/` репозитория `GDYFRRTTRRYT/super-duper-pancake`,
-релиз — тег `faircraft-v0.3.0`
-(`https://github.com/GDYFRRTTRRYT/super-duper-pancake/releases/tag/faircraft-v0.3.0`).
+релиз — тег `faircraft-v0.4.0`
+(`https://github.com/GDYFRRTTRRYT/super-duper-pancake/releases/tag/faircraft-v0.4.0`).
 
 ```bash
 # 1) Архив исходников прямо с GitHub (работает без прав и без npm-registry)
-curl -L -o faircraft.zip https://github.com/GDYFRRTTRRYT/super-duper-pancake/archive/refs/tags/faircraft-v0.3.0.zip
-unzip faircraft.zip && cd super-duper-pancake-faircraft-v0.3.0/faircraft && npm install
+curl -L -o faircraft.zip https://github.com/GDYFRRTTRRYT/super-duper-pancake/archive/refs/tags/faircraft-v0.4.0.zip
+unzip faircraft.zip && cd super-duper-pancake-faircraft-v0.4.0/faircraft && npm install
 node src/cli.js --demo
 
 # 2) Клон нужной ветки/тега
-git clone --depth 1 -b faircraft-v0.3.0 https://github.com/GDYFRRTTRRYT/super-duper-pancake.git
+git clone --depth 1 -b faircraft-v0.4.0 https://github.com/GDYFRRTTRRYT/super-duper-pancake.git
 cd super-duper-pancake/faircraft && npm install
 
 # 3) Как npm-пакет — два пути:
@@ -434,7 +486,7 @@ console.log(stack.report());          // fairness, autonomy, brain.speed, knowle
 ## Тесты
 
 ```bash
-npm test          # 75 тестов: 74 pass, 1 skip (живой сервер без FAIRCRAFT_MC_HOST)
+npm test          # 81 тест: 80 pass, 1 skip (живой сервер без FAIRCRAFT_MC_HOST)
 ```
 
 ## Известные ограничения

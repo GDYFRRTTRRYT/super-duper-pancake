@@ -16,6 +16,8 @@ import { Perception } from './fairness/perception.js';
 import { MotionAuditor } from './fairness/physics.js';
 import { Brain } from './brain/client.js';
 import { SecondaryMind } from './brain/secondary.js';
+import { createI18n, normalizeLanguage, LANGS, LANGUAGE_LIST } from './i18n.js';
+import { createTts, detectEngine, ENGINES, scanVoiceDir } from './tts.js';
 import { LogGate } from './brain/guard.js';
 import { KnowledgeBase } from './brain/memory.js';
 import { Session } from './brain/session.js';
@@ -37,6 +39,8 @@ export { ResponseCache } from './brain/cache.js';
 export { createFakeBot, FakeClock } from './body/fake.js';
 export { openaiTransport, fetchTransport, mockStreamTransport } from './brain/transports.js';
 export { SecondaryMind, resolveItemName, requiredTool } from './brain/secondary.js';
+export { createI18n, normalizeLanguage, LANGS, LANGUAGE_LIST } from './i18n.js';
+export { createTts, detectEngine, ENGINES, scanVoiceDir } from './tts.js';
 
 /**
  * Знания по версии: все рецепты + все туториалы + поиск в интернете.
@@ -76,6 +80,10 @@ export function createStack({
   idlePollMs = 1000,
   /** настройки вторичного интеллекта: { enabled, transport | baseUrl+model+apiKey, maxSteps, yieldOnRecovery } */
   secondary: secondaryIn = {},
+  /** язык агента: 'ru' | 'en' | 'de' | 'uk' | 'tr' (как settings.language в mindcraft) */
+  language = process.env.FAIRCRAFT_LANGUAGE ?? 'ru',
+  /** озвучка: { enabled, engine: 'auto'|'openai'|'edge'|'system'|'none', voiceDir, speakModel, voiceTag } */
+  tts: ttsIn = {},
   policy: policyIn = {},
   mode = 'strict',
   guardOptions = {},
@@ -111,6 +119,16 @@ export function createStack({
   });
   const perception = perceptionIn ?? new Perception({ world, rules: rulesAll, radius: role?.view?.radius ?? rulesAll.view.radiusBlocks });
   const auditor = auditorIn ?? new MotionAuditor({ world, rules: rulesAll, log: (m) => guard.once('physics', m, { level: 'log' }), now: clock?.now });
+  const i18n = createI18n({ language: role?.language ?? language });
+  const tts = ttsIn.enabled === false ? null : createTts({
+    voiceDir: ttsIn.voiceDir ?? 'voices',
+    language: i18n.lang,
+    voiceTag: ttsIn.voiceTag ?? i18n.voiceTag,
+    engine: ttsIn.engine ?? 'auto',
+    speakModel: ttsIn.speakModel ?? role?.speak_model ?? null,
+    baseUrl: ttsIn.baseUrl, apiKey: ttsIn.apiKey, fetchImpl: ttsIn.fetchImpl, playImpl: ttsIn.playImpl,
+    log: (m) => guard.once('tts', m, { level: 'log' }),
+  });
   const kb = new KnowledgeBase({ dir: `${dir}/kb`, name: role?.kb ?? 'common' });
   const session = new Session({ dir: `${dir}/sessions`, name });
   const brain = transport ? new Brain({ transport, guard, cache: fast ? undefined : false, ...brainOptions, now: clock?.now }) : null;
@@ -135,7 +153,7 @@ export function createStack({
     name, role, bot, gate, perception, brain, kb, session, guard, tools,
     rules: rulesAll, policy, autonomy, log,
     recipes: knowledge.recipes, search: knowledge.search, tutorials: knowledge.tutorials,
-    versionInfo: knowledge.version, stream, toolsVerbose,
+    versionInfo: knowledge.version, stream, toolsVerbose, i18n, tts,
     offlinePolicy, offlineGraceMs, idlePollMs,
   });
 
@@ -167,7 +185,7 @@ export function createStack({
 
   return {
     bot, gate, perception, auditor, brain, guard, kb, session, agent, tools, knowledge, autonomy,
-    secondary: secondaryMind,
+    secondary: secondaryMind, i18n, tts,
     report() {
       return {
         agent: name,
@@ -180,6 +198,7 @@ export function createStack({
         brain: brain ? { state: brain.state, calls: brain.calls, retries: brain.retries, probes: brain.probes, idleMs: brain.idleMs, outages: brain.outages.length, speed: brain.speed?.() ?? null } : 'нет LLM (только intents-слой)',
         offline: { policy: offlinePolicy, idleSpans: agent.idle.spans, idleMs: Math.round(agent.idle.ms), resumed: agent.idle.resumed },
         secondary: secondaryMind ? secondaryMind.report() : (offlinePolicy === 'secondary' ? 'выключен (secondary.enabled=false)' : 'не используется'),
+        voice: { language: i18n.lang, languageName: i18n.name, voiceTag: i18n.voiceTag, tts: tts ? tts.report() : 'выключена' },
         knowledge: {
           version: knowledge.version?.resolved ?? version,
           requested: knowledge.version?.requested ?? version,

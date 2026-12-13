@@ -1,7 +1,7 @@
 {
   "name": "faircraft",
-  "version": "0.3.0",
-  "description": "Честный агент Minecraft Java: тело на mineflayer, мозг с ретраями/кэшем/стримингом, гейт честности (без полётов, без чит-рича, без X-ray), рецепты и туториалы по любой версии (1.8.9 … 26.4.x), и вторичный ИИ, который доделывает задачу, когда основной мозг недоступен.",
+  "version": "0.4.0",
+  "description": "Честный агент Minecraft Java (интеграция LLM): тело на mineflayer, гейт честности, знания по любой версии (1.8.9 … 26.4.x — рецепты, туториалы, поиск), стриминг/кэш ради скорости, второй ИИ на случай недоступности модели, 5 языков и озвучка через папку voices/.",
   "type": "module",
   "engines": {
     "node": ">=20.11"
@@ -12,7 +12,9 @@
     "./fake": "./src/body/fake.js",
     "./data": "./src/data/version.js",
     "./tools": "./src/tools.js",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./i18n": "./src/i18n.js",
+    "./tts": "./src/tts.js"
   },
   "scripts": {
     "test": "node --test test/*.test.js",
@@ -21,7 +23,10 @@
     "recipes": "node src/cli.js --recipes",
     "demo": "node src/cli.js --demo",
     "knowledge": "node src/cli.js --knowledge",
-    "offline-snapshot": "node src/cli.js --audit-only --demo"
+    "offline-snapshot": "node src/cli.js --audit-only --demo",
+    "voices:make": "node scripts/make-voices.js",
+    "voices:import": "node scripts/import-voices.js",
+    "voices:list": "node scripts/list-voices.js"
   },
   "peerDependencies": {
     "mineflayer": "^4.39.1"
@@ -41,7 +46,11 @@
   },
   "files": [
     "src",
+    "scripts",
     "roles",
+    "voices/README.md",
+    "voices/phrases.json",
+    "voices/manifest.json",
     "README.md",
     "LICENSE"
   ],
