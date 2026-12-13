@@ -34,11 +34,25 @@ async function knowledgeMode() {
   const item = typeof opt('recipes') === 'string' ? opt('recipes') : (typeof opt('plan') === 'string' ? opt('plan') : null);
 
   if (opt('knowledge')) {
-    console.log(JSON.stringify({ version: k.version.resolved, requested: k.version.requested, note: k.version.versionsNote, rules: { reach: k.rules.reach, dig: k.rules.dig }, recipes: k.recipes.stats(), tutorials: k.tutorials.stats() }, null, 2));
+    console.log(JSON.stringify({
+      requested: k.version.requested,
+      resolved: k.version.resolved,
+      protocol: k.version.protocol,
+      declaredInList: k.version.declared,
+      newerThanDataset: Boolean(k.version.newerThanDataset),
+      minecraftData: k.version.minecraftDataVersion,
+      versionsDeclared: k.version.availableVersions?.length ?? 0,
+      versionsWithData: k.version.versionsWithData?.length ?? 0,
+      newestWithData: k.version.newestWithData,
+      note: k.version.versionsNote,
+      reach: k.rules.reach,
+      recipes: k.recipes.stats(),
+      tutorials: k.tutorials.stats(),
+    }, null, 2));
     return;
   }
   if (item) {
-    console.log(`версия ${k.version.resolved}${k.version.versionsNote ? ` (${k.version.versionsNote})` : ''}`);
+    console.log(`версия ${k.version.requested} → данные ${k.version.resolved}${k.version.versionsNote ? ` (${k.version.versionsNote})` : ''}`);
     console.log(k.recipes.explain(item, []));
     const gap = k.recipes.missing(item, []);
     if (gap.ok) console.log('\nне хватает:', gap.miss.map((m) => `${m.name}×${m.short}`).join(', ') || 'ничего, можно крафтить');

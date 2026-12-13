@@ -174,7 +174,15 @@ export class Agent {
     const args = m[2] ? m[2].trim().split(/\s+/) : [];
     if (name === 'version') {
       const v = this.versionInfo ?? {};
-      return { mode: 'knowledge', text: `версия ${v.resolved ?? v.requested ?? 'не задана'}${v.versionsNote ? ` — ${v.versionsNote}` : ''}`, results: [] };
+      const L = v.versionsWithData ? `${v.versionsWithData.length} датасетов` : 'данных нет';
+      return {
+        mode: 'knowledge',
+        text: `версия ${v.requested ?? 'не задана'} → данные ${v.resolved ?? '?'} `
+          +`(протокол ${v.protocol ?? '?'}, ${L}, minecraft-data ${v.minecraftDataVersion ?? '?'})`
+          + (v.newerThanDataset ? ' — запрошенная новее датасета, правила/рецепты ближайшей доступной' : '')
+          + (v.versionsNote ? `\n${v.versionsNote}` : ''),
+        results: [],
+      };
     }
     if (!this.tools.resolve(name)) return null;
     const res = await this.execute({ name, args, raw: text.trim() }, args);

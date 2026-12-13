@@ -6,7 +6,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { createRequire } from 'node:module';
 import { rulesFor, parseVersion, loadData, nearest, knownVersions } from '../src/data/version.js';
+
+const require = createRequire(import.meta.url);
+const versions = await import('../src/data/version.js');
 import { RecipeBook, BUILTIN_RECIPES } from '../src/data/recipes.js';
 import { TUTORIALS, TutorialLibrary, tutorialBlock } from '../src/data/tutorials.js';
 import { createWebSearch, stripHtml } from '../src/brain/websearch.js';
@@ -68,7 +72,8 @@ test('неизвестная версия разрешается в ближай
   const d = loadData('1.99.9');
   assert.equal(d.ok, true);
   assert.ok(d.resolved !== '1.99.9');
-  assert.match(d.versionsNote, /используем/);
+  assert.match(d.versionsNote, new RegExp(d.resolved.replace(/\./g, '\\.')));
+  assert.match(d.versionsNote, /берём|используем/);
   assert.ok(knownVersions().length > 500);
 });
 
@@ -205,4 +210,35 @@ test('версия диктует и телу, что крафтится: planks
   const good21 = await b21.craft('oak_planks', 4);
   assert.equal(good21.ok, true);
   assert.equal(good21.count, 16);
+});
+
+test('новые номера и пререлизы: 26.4.1-rc-1 разрешается в ближайший датасет и честно объясняет почему', () => {
+  const { versionLists } = versions;
+  const L = versionLists();
+  assert.ok(L.declared.includes('26.4.1-rc-1'), 'список версий minecraft-data должен уже знать 26.4.1-rc-1');
+  assert.ok(L.declared.length > L.withData.length, 'тест теряет смысл, если датасеты есть для всех версий');
+
+  const d = loadData('26.4.1-rc-1');
+  assert.equal(d.ok, true);
+  assert.equal(d.declared, true, 'версия объявлена');
+  assert.equal(d.newerThanDataset, d.resolved !== '26.4.1-rc-1');
+  assert.ok(L.withData.includes(d.resolved), `выбранная ${d.resolved} обязана иметь данные`);
+  assert.match(d.versionsNote, /датасета|датасет/);
+  assert.equal(d.minecraftDataVersion, require('minecraft-data/package.json').version);
+  // и рецепты, и правила при этом настоящие, а не пустые
+  const book = new RecipeBook({ version: d.resolved, data: d });
+  assert.ok(book.stats().recipes > 900, `рецептов мало: ${book.stats().recipes}`);
+  assert.equal(rulesFor('26.4.1-rc-1').reach.block, 4.5);
+});
+
+test('человеческие написания версии попадают в тот же датасет', () => {
+  const spell = ['26.4.1 rc 1', '26.4.1-rc1', '26.4-rc1', '26.4-rc-1', 'Minecraft 26.4 pre 3'];
+  const resolved = spell.map((v) => loadData(v).resolved);
+  assert.ok(new Set(resolved).size === 1, `разные написания разъехались: ${JSON.stringify(spell.map((v, i) => v + '→' + resolved[i]))}`);
+  // парсер не путает rc-номер с патчем
+  assert.deepEqual(parseVersion('26.4-rc1').parts, [26, 4, 0]);
+  assert.deepEqual(parseVersion('26.4.1-rc-1').parts, [26, 4, 1]);
+  assert.deepEqual(parseVersion('26.4 pre 3').parts, [26, 4, 0]);
+  assert.equal(parseVersion('26.4-rc1').pre.kind, 'rc');
+  assert.equal(parseVersion('26w14a').parts[1], 14, 'недельный снапшот должен читаться по неделе');
 });
