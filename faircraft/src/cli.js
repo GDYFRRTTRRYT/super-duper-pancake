@@ -100,6 +100,8 @@ async function demo() {
   const s = createStack({
     world, bot, transport, dir: '.faircraft/demo',
     version: opt('version', '1.21.6'),
+    language: opt('language', process.env.FAIRCRAFT_LANGUAGE ?? 'ru'),
+    tts: args.includes('--no-voice') ? { enabled: false } : { engine: opt('tts-engine', 'none'), voiceDir: opt('voice-dir', 'voices') },
     stream: false, // демо-транспорт не стримит
     brainOptions: { sleep: async (ms) => clock.advance(ms), random: () => 0 },
     log: () => {},
@@ -110,7 +112,8 @@ async function demo() {
   for (const h of r.history) console.log('  ' + h.line);
   console.log('\n— отчёт —');
   console.log(JSON.stringify(s.report(), null, 2));
-  console.log('\nзнания: ' + JSON.stringify(s.knowledge.recipes.stats()));
+  console.log('\nязык: ' + s.report().voice.language + ' (' + s.report().voice.languageName + ') · озвучка: ' + (s.report().voice.tts.engine ?? 'нет') + (s.report().voice.tts.library ? ', клипов: ' + s.report().voice.tts.library : ''));
+  console.log('знания: ' + JSON.stringify(s.knowledge.recipes.stats()));
   console.log('туториалов: ' + s.knowledge.tutorials.stats().guides + ' | поиск: ' + (s.knowledge.search ? 'включён' : 'выключен'));
   return s;
 }
