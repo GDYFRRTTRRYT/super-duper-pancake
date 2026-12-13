@@ -77,8 +77,22 @@ export class Autonomy {
       .sort((a, b) => a.distance - b.distance);
   }
 
+  /**
+   * Автономия включается/выключается снаружи: пока мозг офлайн, тело не должно
+   * «само» копать — пользователь просил поведение «ничего не делаю, потом продолжаю».
+   */
+  setEnabled(on) {
+    const was = this.enabled;
+    this.enabled = Boolean(on);
+    if (was && !this.enabled) this.stats.paused = (this.stats.paused ?? 0) + 1;
+    return this.enabled;
+  }
+
   /** один шаг автономии. Возвращает журнал того, что тело сделало (или почему не сделала) */
   async step() {
+    if (this.enabled === false) {
+      return { at: this.stats.steps, saw: [], mined: [], moved: null, skipped: ['brain_offline'], paused: true };
+    }
     this.stats.steps++;
     const journal = { at: this.stats.steps, saw: [], mined: [], moved: null, skipped: [] };
 
@@ -147,7 +161,7 @@ export class Autonomy {
     return journal;
   }
 
-  report() { return { ...this.stats, movements: this.movements, autoMine: this.autoMine }; }
+  report() { return { ...this.stats, movements: this.movements, autoMine: this.autoMine, enabled: this.enabled !== false }; }
 }
 
 /**

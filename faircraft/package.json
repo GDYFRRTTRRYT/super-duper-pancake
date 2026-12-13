@@ -1,8 +1,7 @@
 {
   "name": "faircraft",
-  "version": "0.1.0",
-  "private": true,
-  "description": "Один агент для Minecraft Java: тело на mineflayer, мозг с фолбэком, и обязательный гейт честности (без полётов, без чит-рича, без X-ray).",
+  "version": "0.2.0",
+  "description": "Честный агент Minecraft Java: тело на mineflayer, мозг с ретраями/кэшем/стримингом, гейт честности (без полётов, без чит-рича, без X-ray), рецепты и туториалы по любой версии игры (1.8.9 … 26.4.x).",
   "type": "module",
   "engines": {
     "node": ">=20.11"
@@ -10,13 +9,19 @@
   "main": "src/index.js",
   "exports": {
     ".": "./src/index.js",
-    "./fake": "./src/body/fake.js"
+    "./fake": "./src/body/fake.js",
+    "./data": "./src/data/version.js",
+    "./tools": "./src/tools.js",
+    "./package.json": "./package.json"
   },
   "scripts": {
     "test": "node --test test/*.test.js",
     "agent": "node src/cli.js",
     "audit": "node src/cli.js --audit-only",
-    "recipes": "node src/cli.js --recipes"
+    "recipes": "node src/cli.js --recipes",
+    "demo": "node src/cli.js --demo",
+    "knowledge": "node src/cli.js --knowledge",
+    "offline-snapshot": "node src/cli.js --audit-only --demo"
   },
   "peerDependencies": {
     "mineflayer": "^4.39.1"
@@ -30,5 +35,35 @@
   "dependencies": {
     "mineflayer-pathfinder": "^2.4.5",
     "minecraft-data": "^3.120.0"
-  }
+  },
+  "bin": {
+    "faircraft": "src/cli.js"
+  },
+  "files": [
+    "src",
+    "roles",
+    "README.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/GDYFRRTTRRYT/super-duper-pancake.git",
+    "directory": "faircraft"
+  },
+  "bugs": {
+    "url": "https://github.com/GDYFRRTTRRYT/super-duper-pancake/issues"
+  },
+  "homepage": "https://github.com/GDYFRRTTRRYT/super-duper-pancake/tree/arena/0073df1e-super-duper-pancake/faircraft",
+  "keywords": [
+    "minecraft",
+    "mineflayer",
+    "agent",
+    "llm",
+    "anti-cheat",
+    "fair-play",
+    "recipes",
+    "minecraft-data",
+    "pathfinder",
+    "ai"
+  ]
 }

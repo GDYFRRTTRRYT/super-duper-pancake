@@ -17,11 +17,11 @@ function quarryWorld() {
   return w;
 }
 
-function stack({ transport, name = 'andy', dir = mkdtempSync(join(tmpdir(), 'faircraft-')) } = {}) {
+function stack({ transport, name = 'andy', dir = mkdtempSync(join(tmpdir(), 'faircraft-')), ...rest } = {}) {
   const world = quarryWorld();
   const clock = new FakeClock(0);
   const bot = createFakeBot({ world, feet: FEET, clock, heldItem: 'iron_pickaxe', inventory: [{ name: 'cobblestone', count: 0 }] });
-  return createStack({ world, bot, transport, name, dir, clock, brainOptions: { sleep: async () => {}, random: () => 0 }, log: () => {} });
+  return createStack({ world, bot, transport, name, dir, clock, brainOptions: { sleep: async () => {}, random: () => 0 }, log: () => {}, ...rest });
 }
 
 test('intents: простые команды understandable без LLM (рус и англ)', async () => {
@@ -35,8 +35,8 @@ test('intents: простые команды understandable без LLM (рус �
   assert.equal((await resolveIntent('стоп')).intent, 'stop');
 });
 
-test('мозг лежит: цель всё равно выполняется, в чат — ни одной строки ошибки', async () => {
-  const s = stack({ transport: async () => { throw new Error('429 rate limit'); } });
+test('мозг лежит (offlinePolicy: fallback): цель всё равно выполняется, в чат — ни одной строки ошибки', async () => {
+  const s = stack({ offlinePolicy: 'fallback', transport: async () => { throw new Error('429 rate limit'); } });
   const res = await s.agent.runGoal('добыть 3 cobblestone', { maxIterations: 3 });
 
   assert.equal(res.outcome, 'auto-complete');

@@ -29,7 +29,7 @@ node src/cli.js --host localhost --port 25565 --version 1.21.6 --goal "добы�
 │   │   ├── recipes.js     RecipeBook: ~1300 рецептов версии, plan/missing/craftable
 │   │   └── tutorials.js   12 офлайн-гидов, подбираются под цель и коды отказов
 │   ├── brain/        ← МОЗГ: клиент, транспорт, память, защита от спама, поиск, кэш
-│   │   ├── client.js      ретray + breaker + кэш + стриминг + parallel + метрики
+│   │   ├── client.js      retry + breaker + кэш + стриминг + parallel + probe/waitOnline
 │   │   ├── transports.js  OpenAI-совместимый (ollama/vllm/...) c SSE-стримингом
 │   │   ├── cache.js       LRU-кэш ответов + сборка промпта под prompt caching
 │   │   ├── guard.js       LogGate: одна строка на класс ошибки
@@ -46,7 +46,7 @@ node src/cli.js --host localhost --port 25565 --version 1.21.6 --goal "добы�
 │   ├── adapters/     мост в mindcraft: его код, но в нашей клетке
 │   └── index.js      createStack / createKnowledge — всё собрано
 ├── roles/            профили-примеры
-└── test/             61 тест node:test (34 гейт/агент/адаптер, 18 знания, 9 скорость)
+└── test/             68 тестов node:test (34 гейт/агент/адаптер, 18 знания, 9 скорость, 7 офлайн)
 ```
 
 ---
@@ -233,6 +233,40 @@ LLM_BASE_URL=http://127.0.0.1:11434/v1 LLM_MODEL=qwen2.5-coder:7b \
 
 ---
 
+## Если мозг лег: стоим и молчим, потом сами продолжаем
+
+Политика по умолчанию — `offlinePolicy: 'idle'`. Рано в mindcraft-подобных агентах
+было так: транспорт упал → в чат летит «My brain disconnected» сотня раз, а агент
+либо стоит, либо начинает выдумывать действия детерминированным слоем. Здесь:
+
+| Ситуация | Поведение |
+|---|---|
+| транспорт не отвечает | ретраи с экспоненциальной задержкой → рубильник (breaker) |
+| рубильник открыт | **ни одного** запроса, пока не истёк кулдаун |
+| мозг лег во время цели | агент **ничего не делает**: ни команд, ни автономной копки, ни строки в чат |
+| проба `probe()` ожил | цель подхватывается с того же места, `i--` (пауза не сжигает итерацию) |
+| grace (`offlineGraceMs`, 60 с) вышел | тихий итог `outcome: 'idle'`, цель сохранена в сессии |
+
+```js
+const stack = createStack({ bot, world, transport, offlinePolicy: 'idle', offlineGraceMs: 60000, idlePollMs: 1000 });
+await stack.agent.runGoal('добыть 4 cobblestone');
+// во время простоя: agent.handle(...) === { mode: 'idle' }, bot.actions — пуст, chatLog — пуст
+```
+
+Что под этим лежит в `Brain`:
+* `waitOnline({ timeoutMs, pollMs, maxProbes })` — ждёт восстановления, шагая паузами
+  ×1.7 (до 15 с) и делая **не больше `maxProbes` (6)** проб: мёртвый эндпоинт долбить
+  чаще — плохая идея. Есть `waitMaxLoops`, чтобы ожидание не зациклилось на фейковых часах.
+* `probe()` — один крошечный запрос («ok?»), без истории и без кэша; успех закрывает рубильник.
+* `autonomy.setEnabled(false)` на время простоя — тело не копает «само», когда решать некому
+  (восстанавливается вместе с состоянием `online` через `brain.onStateChange`).
+* Старое поведение доступно: `offlinePolicy: 'fallback'` — детерминированный слой
+  (`intents.js`) добирает простые цели вроде «добыть 8 камня» без модели.
+
+Логи: одна строка на тип сбоя (LogGate), в чат — ни слова про мозг. Проверено тестами
+(`test/offline.test.js`: «мозг лег: ни действия, ни строки в чат», «мозг ожил — агент сам
+продолжает цель, и только после этого копает»).
+
 ## Автономия тела: модель не ходит
 
 | Что делает тело само | Кто решает |
@@ -265,12 +299,40 @@ node src/cli.js --host localhost --port 25565   # без --goal: агент са
 Тело — mineflayer 1.21+ (`npm i mineflayer`), правила — из версии сервера.
 Мозг — что угодно OpenAI-совместимое: API-ключ, `ollama`, `vllm`, LM Studio.
 
-## Как запустить
+## Скачать и запустить
+
+Пакет лежит в подпапке `faircraft/` репозитория `GDYFRRTTRRYT/super-duper-pancake`.
+Способы получить (выбери любой):
 
 ```bash
-cd faircraft && npm install
+# 1) Самый простой: готовый tarball релиза — устанавливается как npm-пакет
+npm install faircraft@https://github.com/GDYFRRTTRRYT/super-duper-pancake/releases/download/faircraft-v0.2.0/faircraft-0.2.0.tgz
+npx faircraft --knowledge --version 26.1
+npx faircraft --host localhost --port 25565 --goal "добыть 8 iron_ore"
+
+# 2) Архив исходников (то же самое + тесты и роли)
+curl -L -o faircraft.zip https://github.com/GDYFRRTTRRYT/super-duper-pancake/releases/download/faircraft-v0.2.0/faircraft-0.2.0.zip
+unzip faircraft.zip && cd faircraft && npm install
+
+# 3) git clone (код в ветке, из которой собран релиз)
+git clone --depth 1 -b arena/0073df1e-super-duper-pancake \
+  https://github.com/GDYFRRTTRRYT/super-duper-pancake.git
+cd super-duper-pancake/faircraft && npm install
+
+# 4) опубликовать себе в npm (прав на публикацию у агента нет — делаешь ты)
+cd faircraft && npm publish --access public   # имя в npm может быть занято: npm view faircraft
+```
+
+Ссылки на релиз со всеми ассетами: `https://github.com/GDYFRRTTRRYT/super-duper-pancake/releases/tag/faircraft-v0.2.0`
+
+Что нужно для запуска: Node **20.11+** (mineflayer 24+ ломает нативные зависимости),
+для реального сервера — `npm i mineflayer` (peer, опционально) и `minecraft-data`
+ставится сам (он в dependencies). Без сервера всё работает headless: `--demo`,
+`--knowledge`, `--recipes`, `--plan`, `--guide`.
+
+```bash
 node src/cli.js --demo
-node src/cli.js --host localhost --port 25565 --username andy --goal "добыть 8 iron_ore"
+node src/cli.js --host localhost --port 25565 --username andy --version 1.21.6 --goal "добыть 8 iron_ore"
 ```
 
 ## Как добавить своего агента
@@ -306,7 +368,7 @@ console.log(stack.report());          // fairness, autonomy, brain.speed, knowle
 ## Тесты
 
 ```bash
-npm test          # 61 тест: 60 pass, 1 skip (живой сервер без FAIRCRAFT_MC_HOST)
+npm test          # 68 тестов: 67 pass, 1 skip (живой сервер без FAIRCRAFT_MC_HOST)
 ```
 
 ## Известные ограничения

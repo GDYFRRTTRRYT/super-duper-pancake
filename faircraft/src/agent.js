@@ -58,6 +58,10 @@ export class Agent {
     versionInfo = null,
     stream = true,
     toolsVerbose = false,
+    /** 'idle' — мозг лег: ничего не делаем и ждём восстановления; 'fallback' — детерминированный слой */
+    offlinePolicy = 'idle',
+    offlineGraceMs = 60000,
+    idlePollMs = 1000,
     log = (m) => console.log(`[${name}] ${m}`),
   }) {
     this.name = name;
@@ -79,6 +83,11 @@ export class Agent {
     this.versionInfo = versionInfo;
     this.stream = stream;
     this.toolsVerbose = toolsVerbose;
+    this.offlinePolicy = offlinePolicy;
+    this.offlineGraceMs = offlineGraceMs;
+    this.idlePollMs = idlePollMs;
+    this.idle = { spans: 0, ms: 0, lastAt: null, resumed: 0 };
+    this.offlineSince = null;
     this.log = log;
     this.trace = [];
   }
@@ -166,6 +175,33 @@ export class Agent {
     return { ok: true, text: r.text, results, spoken, streamed: true, tokensPerSecond: r.tokensPerSecond, firstTokenMs: r.firstTokenMs };
   }
 
+  /**
+   * «Ничего не делаем, а потом продолжаем»: пока мозг лег, агент стоит —
+   * ни команд, ни автономной копки, ни строк в чат. Как только транспорт отвечает,
+   * цель подхватывается с того же места.
+   * @returns {{online:boolean, waitedMs:number, timedOut?:boolean}}
+   */
+  async waitForBrain() {
+    if (!this.brain) return { online: false, waitedMs: 0, reason: 'no_brain' };
+    if (this.brain.online) return { online: true, waitedMs: 0 };
+    if (this.offlinePolicy !== 'idle') return { online: false, waitedMs: 0, reason: 'fallback' };
+
+    this.offlineSince = this.offlineSince ?? Date.now();
+    this.autonomy?.setEnabled?.(false);
+    const left = Math.max(this.idlePollMs, this.offlineGraceMs - (Date.now() - this.offlineSince));
+    const r = await this.brain.waitOnline({ timeoutMs: left, pollMs: this.idlePollMs });
+    this.idle.spans++;
+    this.idle.ms += r.waitedMs ?? 0;
+    this.idle.lastAt = Date.now();
+    if (r.online) {
+      this.offlineSince = null;
+      this.idle.resumed++;
+      this.autonomy?.setEnabled?.(true);
+      this.log(`мозг вернулся (пауза ${Math.round((r.waitedMs ?? 0) / 1000)} с) — продолжаю${this._goal ? ` цель «${this._goal}»` : ''}`);
+    }
+    return r;
+  }
+
   /** знания без модели: мгновенный ответ, ноль токенов, ноль ожидания */
   async knowledgeAnswer(text) {
     const m = /^!(recipe|plan|craftables|guide|search|read|version)\b\s*(.*)$/i.exec(text.trim());
@@ -207,6 +243,13 @@ export class Agent {
         return fast;
       }
     }
+    if (this.offlinePolicy === 'idle' && !this.brain?.online) {
+      const wait = await this.waitForBrain();
+      if (!wait.online) {
+        // ровно как просили: мозг лег → ничего не делаем. Ни строки в чат, ни одного действия.
+        return { mode: 'idle', reason: this.brain?.lastError ?? 'brain_offline', waitedMs: wait.waitedMs };
+      }
+    }
     this.session?.push('user', text);
     const intent = await resolveIntent(text, {
       brain: this.brain,
@@ -214,7 +257,7 @@ export class Agent {
       llmResolver: null,
     });
 
-    if (!this.brain?.online && intent.confidence >= 0.6) {
+    if (this.offlinePolicy === 'fallback' && !this.brain?.online && intent.confidence >= 0.6) {
       const res = await this.execute(intent.intent, intentSlots(intent));
       this.guard?.once('offline-action', `${OFFLINE_LINE}, но ${intent.intent} выполняю сам`);
       return { mode: 'intents', intent, result: res };
@@ -234,6 +277,10 @@ export class Agent {
     }
     const brainRes = await this.#ask(chatMessages);
     if (!brainRes.ok) {
+      if (this.offlinePolicy === 'idle') {
+        // ответ не пришёл — не выдумываем: стоим молча
+        return { mode: 'idle', reason: brainRes.code, waitedMs: (await this.waitForBrain()).waitedMs ?? 0 };
+      }
       // никаких «My brain disconnected» в чат — одна строка на весь сбой, дальше тихая деградация
       this.guard?.once('offline', `${OFFLINE_LINE} (${brainRes.code}): перехожу на простые команды`);
       const fallback = await resolveIntent(text, { threshold: 0.5, examples: [] });
@@ -272,8 +319,20 @@ export class Agent {
         ? 'Ты топчешься: ни прогресса, ни новых блоков. Смени стратегию — подойди, посмотри, или выбери другую цель/блок.' : null;
       if (stallsHint) messages.push({ role: 'user', content: stallsHint });
 
+      if (this.offlinePolicy === 'idle' && !this.brain?.online) {
+        const wait = await this.waitForBrain();
+        if (!wait.online) return this.#finish(goal, 'idle', history, i, `мозг недоступен: ${this.brain?.lastError ?? 'нет связи'}`);
+        i -= 1; // пауза — не шаг агента
+        continue;
+      }
       const brainRes = (await this.#askStream(messages)) ?? (await this.#ask(messages));
       if (!brainRes.ok) {
+        if (this.offlinePolicy === 'idle') {
+          const wait = await this.waitForBrain();
+          if (!wait.online) return this.#finish(goal, 'idle', history, i, `мозг недоступен: ${brainRes.reason ?? brainRes.code}`);
+          i -= 1;
+          continue;
+        }
         this.guard?.once('offline', `${OFFLINE_LINE} (${brainRes.code}) — добираю простыми правилами`);
         const auto = await this.#deterministicStep(goal, observation);
         history.push({ line: `авто: ${JSON.stringify(auto)}` });

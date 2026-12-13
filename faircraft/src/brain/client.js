@@ -33,6 +33,10 @@ export class Brain {
     cache = null,
     cacheTtlMs = 60000,
     concurrency = 4,
+    waitTimeoutMs = 60000,
+    waitPollMs = 1000,
+    waitMaxLoops = 40,
+    waitMaxProbes = 6,
   } = {}) {
     if (typeof transport !== 'function') throw new Error('Brain нужен transport(messages)');
     this.transport = transport;
@@ -60,6 +64,12 @@ export class Brain {
     this._outageStart = null;
     this.cache = cache === false ? null : (cache ?? new ResponseCache({ ttlMs: cacheTtlMs, now }));
     this.concurrency = concurrency;
+    this.waitTimeoutMs = waitTimeoutMs;
+    this.waitPollMs = waitPollMs;
+    this.waitMaxLoops = waitMaxLoops;
+    this.waitMaxProbes = waitMaxProbes;
+    this.idleMs = 0;
+    this.probes = 0;
     this.metrics = { calls: 0, cached: 0, ms: 0, tokens: 0, firstTokenMs: 0, streams: 0 };
   }
 
@@ -172,6 +182,63 @@ export class Brain {
   }
 
   /**
+   * Минимальная проба «ты живой?»: 1 короткое сообщение, без истории и без кэша.
+   * Нужна, чтобы молча восстановить связь, а не дёргать полной задачей каждый тик.
+   */
+  async probe() {
+    this.probes++;
+    try {
+      const res = await this.transport({
+        messages: [{ role: 'user', content: 'ok?' }],
+        system: 'Ответь одним словом: ok',
+        kind: 'probe',
+      });
+      const text = typeof res === 'string' ? res : res?.text;
+      if (!text) throw new Error('пустой ответ на пробу');
+      const ms = this._outageStart ? this.now() - this._outageStart : 0;
+      if (this.openedAt != null || this.failures) this.outages.push({ start: this._outageStart, ms, failures: this.failures });
+      this.failures = 0;
+      this.openedAt = null;
+      this.lastError = null;
+      this._outageStart = null;
+      this.#setState(BRAIN_STATE.ONLINE, 'probe-ok');
+      this.#notify('brain', `мозг снова доступен (пауза ${Math.round(ms / 1000)} с)`);
+      return { ok: true, text, waitedMs: ms };
+    } catch (err) {
+      this.openedAt = this.now(); // кулдаун заново: пробы не чаще breakerCoolMs
+      this.lastError = shorten(err?.message ?? String(err));
+      return { ok: false, reason: this.lastError };
+    }
+  }
+
+  /**
+   * «Ничего не делаем и ждём»: блокируемся до восстановления мозга.
+   * Защита от бесконечной петли на фейковых часах — waitMaxLoops.
+   * @returns {{online:boolean, waitedMs:number, timedOut?:boolean}}
+   */
+  async waitOnline({ timeoutMs = this.waitTimeoutMs, pollMs = this.waitPollMs, maxProbes = this.waitMaxProbes } = {}) {
+    const t0 = this.now();
+    if (this.online) return { online: true, waitedMs: 0 };
+    let probes = 0;
+    let step = pollMs;
+    for (let loop = 0; loop < this.waitMaxLoops; loop++) {
+      await this.sleep(step);
+      this.idleMs += step;
+      if (this.#breakerOpen()) {
+        if (this.now() - t0 >= timeoutMs) break;
+        continue; // в кулдауне не стучимся
+      }
+      if (probes >= maxProbes) return { online: false, waitedMs: this.now() - t0, reason: 'probe_budget', probes };
+      const p = await this.probe();
+      probes++;
+      if (p.ok) return { online: true, waitedMs: this.now() - t0, probes };
+      step = Math.min(15000, Math.round(step * 1.7)); // мёртвый эндпоинт долбить чаще — плохая идея
+      if (this.now() - t0 >= timeoutMs) break;
+    }
+    return { online: this.online, waitedMs: Math.max(0, this.now() - t0), timedOut: !this.online, probes };
+  }
+
+  /**
    * @returns {{ok:true, text:string, attempts:number} | {ok:false, code:string, reason:string, attempts:number}}
    */
   async complete({ messages = [], system = null, kind = 'chat', state = null, useCache = true } = {}) {
@@ -183,7 +250,7 @@ export class Brain {
     }
     if (this.#breakerOpen()) {
       const wait = Math.ceil((this.breakerCoolMs - (this.now() - this.openedAt)) / 1000);
-      this. #notify('brain', `LLM недоступен, пробую через ${wait} с (${this.lastError})`);
+      this.#notify('brain', `LLM недоступен, пробую через ${wait} с (${this.lastError})`);
       this.#setState(BRAIN_STATE.DEGRADED, 'breaker_open');
       return { ok: false, code: 'breaker_open', reason: this.lastError ?? 'мозг офлайн', attempts: 0 };
     }

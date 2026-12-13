@@ -68,6 +68,10 @@ export function createStack({
   fast = true,
   stream = true,
   toolsVerbose = false,
+  /** 'idle': мозг лег → стоим и ждём; 'fallback': детерминированный слой (старое поведение) */
+  offlinePolicy = 'idle',
+  offlineGraceMs = 60000,
+  idlePollMs = 1000,
   policy: policyIn = {},
   mode = 'strict',
   guardOptions = {},
@@ -128,10 +132,21 @@ export function createStack({
     rules: rulesAll, policy, autonomy, log,
     recipes: knowledge.recipes, search: knowledge.search, tutorials: knowledge.tutorials,
     versionInfo: knowledge.version, stream, toolsVerbose,
+    offlinePolicy, offlineGraceMs, idlePollMs,
   });
 
+  // мозг лег → тело тоже стоит: автономная копка включится сама, когда транспорт ответит
+  if (brain && offlinePolicy === 'idle') {
+    const prev = brain.onStateChange;
+    brain.onStateChange = (state, reason) => {
+      autonomy.setEnabled(state === 'online');
+      if (state === 'online' && reason !== 'ok') guard.once('brain', `мозг вернулся (${reason})`, { level: 'log' });
+      prev?.(state, reason);
+    };
+  }
+
   return {
-    bot, gate, perception, auditor, brain, guard, kb, session, agent, tools, knowledge,
+    bot, gate, perception, auditor, brain, guard, kb, session, agent, tools, knowledge, autonomy,
     report() {
       return {
         agent: name,
@@ -141,7 +156,8 @@ export function createStack({
         autonomy: autonomy.report(),
         vision: { frames: perception.frames ?? 0, lastDiff: perception.lastDiff ?? null },
         noise: guard.counts(),
-        brain: brain ? { state: brain.state, calls: brain.calls, retries: brain.retries, outages: brain.outages.length, speed: brain.speed?.() ?? null } : 'нет LLM (только intents-слой)',
+        brain: brain ? { state: brain.state, calls: brain.calls, retries: brain.retries, probes: brain.probes, idleMs: brain.idleMs, outages: brain.outages.length, speed: brain.speed?.() ?? null } : 'нет LLM (только intents-слой)',
+        offline: { policy: offlinePolicy, idleSpans: agent.idle.spans, idleMs: Math.round(agent.idle.ms), resumed: agent.idle.resumed },
         knowledge: {
           version: knowledge.version?.resolved ?? version,
           requested: knowledge.version?.requested ?? version,
