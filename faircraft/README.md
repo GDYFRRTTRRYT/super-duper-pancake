@@ -357,38 +357,48 @@ node src/cli.js --host localhost --port 25565   # без --goal: агент са
 
 ## Скачать и запустить
 
-Пакет лежит в подпапке `faircraft/` репозитория `GDYFRRTTRRYT/super-duper-pancake`.
-Способы получить (выбери любой):
+Пакет лежит в подпапке `faircraft/` репозитория `GDYFRRTTRRYT/super-duper-pancake`,
+релиз — тег `faircraft-v0.3.0`
+(`https://github.com/GDYFRRTTRRYT/super-duper-pancake/releases/tag/faircraft-v0.3.0`).
 
 ```bash
-# 1) Самый простой: готовый tarball релиза — устанавливается как npm-пакет
-npm install faircraft@https://github.com/GDYFRRTTRRYT/super-duper-pancake/releases/download/faircraft-v0.3.0/faircraft-0.2.0.tgz
-npx faircraft --knowledge --version 26.1
-npx faircraft --host localhost --port 25565 --goal "добыть 8 iron_ore"
+# 1) Архив исходников прямо с GitHub (работает без прав и без npm-registry)
+curl -L -o faircraft.zip https://github.com/GDYFRRTTRRYT/super-duper-pancake/archive/refs/tags/faircraft-v0.3.0.zip
+unzip faircraft.zip && cd super-duper-pancake-faircraft-v0.3.0/faircraft && npm install
+node src/cli.js --demo
 
-# 2) Архив исходников (то же самое + тесты и роли)
-curl -L -o faircraft.zip https://github.com/GDYFRRTTRRYT/super-duper-pancake/releases/download/faircraft-v0.3.0/faircraft-0.2.0.zip
-unzip faircraft.zip && cd faircraft && npm install
-
-# 3) git clone (код в ветке, из которой собран релиз)
-git clone --depth 1 -b arena/0073df1e-super-duper-pancake \
-  https://github.com/GDYFRRTTRRYT/super-duper-pancake.git
+# 2) Клон нужной ветки/тега
+git clone --depth 1 -b faircraft-v0.3.0 https://github.com/GDYFRRTTRRYT/super-duper-pancake.git
 cd super-duper-pancake/faircraft && npm install
 
-# 4) опубликовать себе в npm (прав на публикацию у агента нет — делаешь ты)
-cd faircraft && npm publish --access public   # имя в npm может быть занято: npm view faircraft
+# 3) Как npm-пакет — два пути:
+#    а) опубликовать в npm (нужен твой токен, агент его не имеет):
+cd faircraft && npm publish --access public      # имя в npm может быть занято: npm view faircraft
+#    б) поставить из git-репозитория, если faircraft станет отдельным репо:
+npm install github:<твой-логин>/faircraft
+
+# 4) Только знания, без сервера и без модели (работает сразу после npm install)
+node src/cli.js --knowledge --version 26.1
+node src/cli.js --plan iron_pickaxe --version 1.21.6
+node src/cli.js --guide diamond
 ```
 
-Ссылки на релиз со всеми ассетами: `https://github.com/GDYFRRTTRRYT/super-duper-pancake/releases/tag/faircraft-v0.3.0`
+> Примечание про ассеты релиза: бинарные вложения в GitHub Releases грузятся на
+> `uploads.github.com`, а эта песочница разрешает только `github.com`, `codeload.github.com`,
+> `api.github.com`, `registry.npmjs.org`, `pypi.org`, `files.pythonhosted.org`. Поэтому
+> `faircraft-0.3.0.tgz`/`.zip` как файлы релиза оттуда прикрепить нельзя — но
+> автоархивы тега (вариант 1 и 2) работают, а `npm pack` делает тот же tarball локально:
+> `cd faircraft && npm pack` → `faircraft-0.3.0.tgz`, который можно отдать коллег или
+> поставить через `npm install ./faircraft-0.3.0.tgz`.
 
 Что нужно для запуска: Node **20.11+** (mineflayer 24+ ломает нативные зависимости),
-для реального сервера — `npm i mineflayer` (peer, опционально) и `minecraft-data`
-ставится сам (он в dependencies). Без сервера всё работает headless: `--demo`,
-`--knowledge`, `--recipes`, `--plan`, `--guide`.
+для реального сервера — `npm i mineflayer` (peer, опционально), `minecraft-data` ставится сам.
+Без сервера всё работает headless: `--demo`, `--knowledge`, `--recipes`, `--plan`, `--guide`.
 
 ```bash
 node src/cli.js --demo
 node src/cli.js --host localhost --port 25565 --username andy --version 1.21.6 --goal "добыть 8 iron_ore"
+node src/cli.js --host localhost --secondary-base http://127.0.0.1:11434/v1 --secondary-model qwen2.5-coder:7b
 ```
 
 ## Как добавить своего агента
