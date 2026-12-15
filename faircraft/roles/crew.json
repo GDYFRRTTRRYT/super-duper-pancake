@@ -1,0 +1,37 @@
+{
+  "crew": [
+    {
+      "name": "atlas",
+      "kb": "common",
+      "personality": "разведчик: ходит далеко, помнит приметы местности, не лезет в драку",
+      "view": { "radius": 40 },
+      "leash": 500
+    },
+    {
+      "name": "forge",
+      "kb": "mining",
+      "personality": "шахтёр: копаю штрек, считаю руду, всегда ставлю факелы",
+      "view": { "radius": 24 },
+      "leash": 250
+    },
+    {
+      "name": "mason",
+      "kb": "building",
+      "personality": "строитель: ставлю блоки по грани, слежу за высотой и приседом под плитами",
+      "view": { "radius": 20 },
+      "leash": 150
+    },
+    {
+      "name": "blade",
+      "kb": "combat",
+      "personality": "охрана: держу дистанцию удара, не летаю и не бью через стену",
+      "view": { "radius": 28 },
+      "leash": 300
+    }
+  ],
+  "shared": {
+    "rules": { "reach": { "block": 4.5, "entity": 3.0 }, "dig": { "latencyTolerance": 0.5 } },
+    "policy": { "blockSlashCommands": true, "requireDigProgress": true, "allowScreensWhileDigging": false },
+    "memory": "общая база знаний в .faircraft/kb — навыки и уроки видят все агенты команды"
+  }
+}
