@@ -1,6 +1,6 @@
 {
   "name": "faircraft",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Честный агент Minecraft Java (интеграция LLM): тело на mineflayer, гейт честности, знания по любой версии (1.8.9 … 26.4.x — рецепты, туториалы, поиск), стриминг/кэш ради скорости, второй ИИ на случай недоступности модели, 5 языков и озвучка через папку voices/.",
   "type": "module",
   "engines": {
@@ -26,7 +26,10 @@
     "offline-snapshot": "node src/cli.js --audit-only --demo",
     "voices:make": "node scripts/make-voices.js",
     "voices:import": "node scripts/import-voices.js",
-    "voices:list": "node scripts/list-voices.js"
+    "voices:list": "node scripts/list-voices.js",
+    "ui": "node src/ui/run.js",
+    "ui:electron": "electron ui/main.cjs",
+    "docs:help": "node scripts/write-help-docs.js"
   },
   "peerDependencies": {
     "mineflayer": "^4.39.1"
@@ -38,8 +41,8 @@
   },
   "license": "MIT",
   "dependencies": {
-    "mineflayer-pathfinder": "^2.4.5",
-    "minecraft-data": "^3.120.0"
+    "minecraft-data": "^3.120.0",
+    "mineflayer-pathfinder": "^2.4.5"
   },
   "bin": {
     "faircraft": "src/cli.js"
@@ -52,7 +55,8 @@
     "voices/phrases.json",
     "voices/manifest.json",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "ui"
   ],
   "repository": {
     "type": "git",
@@ -73,6 +77,14 @@
     "recipes",
     "minecraft-data",
     "pathfinder",
-    "ai"
-  ]
+    "ai",
+    "electron",
+    "ui",
+    "hologram",
+    "text-to-speech",
+    "i18n"
+  ],
+  "devDependencies": {
+    "electron": "^33.2.0"
+  }
 }

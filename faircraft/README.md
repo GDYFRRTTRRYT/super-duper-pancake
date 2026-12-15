@@ -34,7 +34,20 @@ node src/cli.js --host localhost --port 25565 --version 1.21.6 --goal "добы�
 │   │   ├── cache.js       LRU-кэш ответов + сборка промпта под prompt caching
 │   │   ├── guard.js       LogGate: одна строка на класс ошибки
 │   │   ├── websearch.js   поиск туториалов в интернете (allow-list, кэш, untrusted)
-│   │   └── secondary.js   второй ИИ: планировщик + свой LLM-контур на время простоя основного
+│   │   ├── secondary.js   второй ИИ: планировщик + свой LLM-контур на время простоя основного
+│   │   ├── hazards.js     опасения офлайн-мозга: сосулька, лава, обрыв, крипер, темнота, A*
+│   │   ├── holo.js        голограммы: 3D-память, чертежи, очередь стройки, 3D/ASCII-кадры
+│   │   └── corpus.js      25 302 реплики (ru/en/de/uk/tr) на случай без TTS и без мозга
+│   ├── help/         ← ХЕЛП: 21 сервис модели, где на их сайте ключ, диагностика, чтение сайтов
+│   │   ├── providers.js   реестр: site/keyPage/path/steps{ru,en}/baseUrl/pitfalls/config
+│   │   ├── guide.js       tutorial «как создать конфигурацию» + карточка «где ключ»
+│   │   ├── triage.js      17 правил: по тексту ошибки сказать, что не так и что делать
+│   │   ├── doctor.js      проверка config → ключ → DNS → TCP → TLS → /models → ответ модели
+│   │   ├── site.js      читает сайт разработчика: charset, битая вёрстка, SPA-бандлы, кэш
+│   │   └── labels.js      подписи интерфейса/CLI: ru/en/de/uk/tr
+│   ├── ui/           ← HTTP+SSE API для окна (общий для браузера и Electron)
+│   │   ├── api.js         /state /chat /goal /holo /thoughts /actions /speak /settings /help/*
+│   │   └── server.js,run.js   сервер, SSE-поток, демо-мир
 │   ├── i18n.js       ru/en/de/uk/tr: промпт, команды, отказы, voiceTag
 │   └── tts.js        озвучка: библиотека клипов voices/ + синтез (openai/edge/system)
 │   │   ├── memory.js      KnowledgeBase: skills/lessons/episodes
@@ -48,10 +61,13 @@ node src/cli.js --host localhost --port 25565 --version 1.21.6 --goal "добы�
 │   ├── agent.js      цикл: наблюдение → план (стримом) → легальные действия → уроки
 │   ├── adapters/     мост в mindcraft: его код, но в нашей клетке
 │   └── index.js      createStack / createKnowledge — всё собрано
-├── voices/           реплики озвучки: phrases.json, manifest.json, inbox/ для чужих файлов
-├── scripts/          make-voices.js · import-voices.js · list-voices.js
+├── ui/               ← Electron-оболочка: main.cjs + preload.cjs + renderer/ (3 панели, voxel-голограмма)
+├── voices/           реплики озвучки: phrases.json (10 000), manifest.json, inbox/ для чужих файлов
+├── scripts/          make-voices.js (--corpus) · import-voices.js · list-voices.js · write-help-docs.js
+├── docs/             HELP.md / HELP.en.md — тот же хелп, что в CLI и UI
 ├── roles/            профили-примеры
-└── test/             81 тест node:test (гейт/агент/адаптер 34, знания 18, скорость 9, офлайн 7, второй ИИ 7, язык+озвучка 6)
+└── test/             130 тестов node:test (агент/гейт 34, знания 18, скорость 9, мозг офлайн 16,
+                      поведение офлайн 7, отвал связи 7, второй ИИ 7, язык+озвучка 6, хелп 17, UI 9)
 ```
 
 ---
@@ -270,6 +286,7 @@ createStack({ bot, world, transport, language: 'de', tts: { enabled: true, engin
 готовых реплик, которые может положить **кто угодно**:
 
 ```bash
+npm run voices:make  -- --corpus --total 10000         # собрать 10 000 реплик из пула (без сети)
 npm run voices:make  -- --lang ru,en --engine auto     # синтез из voices/phrases.json
 npm run voices:make  -- --engine dry                  # только план в манифест (работает без сети)
 npm run voices:import                                 # забрать чужие файлы из voices/inbox/
@@ -282,6 +299,10 @@ npm run voices:list                                   # что есть, чег�
   агент **молчит**, а не пишет ошибки в чат;
 * строки с переменными (`{block}`, `{item}`) помечаются `file: null` и синтезируются на лету,
   статичные (`greet`, `task_done`) — берутся из библиотеки;
+* **пул фраз**: `src/brain/corpus.js` — 25 302 готовых реплики (ru 12 269 / en 10 408 / de 861 /
+  uk 933 / tr 831) по интентам (`dodge`, `found`, `eat`, `think`, `stuck`, `want`, …). Из него
+  на лету берутся строки и им, же наполняется `voices/phrases.json` (`--corpus`, 10 000 реплик,
+  100 % уникальные): рандом с ротацией, чтобы агент не повторялся две подряд;
 * приём чужих записей: `voices/inbox/<lang>/<id>.wav` + `<id>.txt`, затем `npm run voices:import`
   (копирует в `voices/<lang>/`, дописывает `voices/manifest.json`, дубликаты пропускает, `--force` перезапишет).
   Можно принять и готовый `pack.json` — `npm run voices:import -- --from pack.json --json`.
@@ -374,6 +395,96 @@ await stack.agent.runGoal('добыть 4 cobblestone');
 Логи: одна строка на тип сбоя (LogGate), в чат — ни слова про мозг. Проверено тестами
 (`test/offline.test.js`: «мозг лег: ни действия, ни строки в чат», «мозг ожил — агент сам
 продолжает цель, и только после этого копает»).
+
+## Голограммы: чертёж в голове
+
+`src/brain/holo.js` — это 3D-память агента и его «мысленные постройки». Всё, что он увидел,
+ложится в клетки `(x,y,z) → {name, conf, seenAt}`; из этого строится голограмма мира, а любой
+чертеж сначала существует в голове, потом в мире.
+
+```bash
+node src/cli.js --holo                     # ascii-слои + список чертежей
+node src/cli.js --holo --blueprint shelter # нора: сверка «план vs мир», прогресс, очередь
+```
+
+* **8 чертежей**: `shelter` (нора), `hut` (домик), `farm` (грядка с водой), `portal` (рамка
+  с проёмом), `storage` (склад), `bridge` (мост), `tunnel` (тоннель с опорами), `staircase` (лестница);
+* `diff(blueprint, world)` отвечает на «что уже стоит, чего не хватает, где стоит не то» —
+  офлайн-мозг строит именно по этой очереди, а не «на глаз»;
+* `frames()` даёт 3D-кадры (в UI — voxel-канвас, в CLI — ascii-слои), `rotate90` — поворот чертежа;
+* **голограмма ≠ X-ray**: у клетки есть `conf`, она стареет (`prune` снижает уверенность по возрасту),
+  и в промпт уходит только то, что агент реально видел. Пропавшее из вида не становится знанием —
+  это отдельный тест, чтобы «память» не превратилась в чит.
+
+## Опасности: сосульки, лава, обрывы и криперы
+
+Офлайн-мозг обязан выживать сам. `src/brain/hazards.js` считает над каждым блоком риск
+`0..10` и отвечает на вопрос «что сделает этот шаг», а `safePath()` строит A*-маршрут, который
+**не идёт по лаве** (лава — не блок, по ней pathfinder идёт как по суше; у нас — нет).
+
+```bash
+node src/cli.js --hazards --lang ru        # демонстрация: список опасностей + обход обрыва
+```
+
+| Угроза | Рефлекс |
+|---|---|
+| `pointed_dripstone` над головой (сосулька) | шаг в сторону, под колонну не вставать |
+| лава рядом/под ногами | не копать блок над лавой, обход по `safePath` |
+| обрыв впереди | присесть и обойти, а не прыгать |
+| крипер вплотную | отход на 5 блоков, прилип — остановить цель и сказать почему |
+| темнота | факел: поставить или скрафтить (`torch` из угля и палок) |
+
+Подсказки (`advice`, `why`) переводятся вместе с интерфейсом: `--hazards --lang en` отдаёт
+английские формулировки (de/uk/tr пока берут английскую версию), а `actionRisk()` получает `lang`
+из агента — то есть в логи и в UI идёт текст языка пользователя, а не только русский.
+
+Порог риска — `riskThreshold: 6` (в настройках), счётчик уверток на один тип опасности —
+`maxDodgesPerKind`, чтобы не прыгать на месте вечно. Всё это честно проходит через гейт:
+уворот — это `move`, а не телепорт (в `test/offline.test.js` есть отдельная проверка, что
+`gate.denials` не содержит `teleport`/`noclip`/`instant`/`x_ray`).
+
+## Помощь: где именно на сайте разработчика лежит ключ
+
+Самая частая поломка — не модель, а конфиг. Поэтому в проекте есть хелп, который работает
+**без сети и без модели**: 21 сервис (openai, anthropic, google, groq, mistral, deepseek,
+openrouter, together, fireworks, cerebras, xai, sambanova, huggingface, github-models,
+azure-openai, ollama, lmstudio, llamacpp, vllm, koboldcpp, custom) с точным путём по сайту.
+
+```bash
+node src/cli.js --providers                 # все сервисы: сайт, путь к ключу, baseUrl
+node src/cli.js --providers "локально без интернета"   # поиск по смыслу (ollama, lmstudio, ...)
+node src/cli.js --where groq --lang en      # карточка: куда нажать, что скопировать, какие подводные камни
+node src/cli.js --config-show ollama --model qwen2.5-coder:7b   # готовый JSON профиля
+node src/cli.js --doctor groq --key gsk_... # config → ключ → DNS → TCP → TLS → /models → ответ модели
+node src/cli.js --triage "401 invalid_api_key"                   # по тексту ошибки → причина и действия
+node src/cli.js --site https://platform.openai.com/api-keys      # прочитать сайт разработчика
+node src/cli.js --site https://platform.openai.com/api-keys --offline-help  # если сайт мёртв — свой гайд
+node src/cli.js --help-config --lang en --out docs/HELP.en.md
+```
+
+Если сайт кривой — это не повод молчать. `src/help/site.js` угадывает кодировку (utf-8/cp1251/latin1),
+чинит кракозябры, терпит незакрытые теги, **достаёт текст из JS-бандлов SPA** (`__NEXT_DATA__`,
+`self.__next_f`, `application/json`), вытаскивает baseUrl/пути/списки моделей из разметки, кладёт
+снимок в `.faircraft/help-cache` и при полном провале возвращает встроенный гайд с пометкой
+`via: bundle`. Наружу ходит только на allow-list доменов из реестра — чужой текст при этом
+помечается как недоверенный и не становится инструкцией.
+
+Тот же текст — в `docs/HELP.md` (`npm run docs:help`), в CLI и на вкладке «Помощь» в UI.
+
+## UI: Electron и браузер
+
+```bash
+npm run ui            # http://localhost:3000 — то же окно в браузере
+npm run ui:electron   # нативное окно (нужен дисплей)
+```
+
+Три панели: чат/цель · мир, голограмма (voxel-канвас), мысли и действия · справочник помощи.
+Всё состояние — одним запросом `GET /api/state` (агент, гейт со списком отказов, голограмма,
+опасности, язык, реплики, настройки), события летят по SSE `/api/events`. Electron-оболочка
+(`ui/main.cjs`) вызывает те же роуты через IPC `faircraft:invoke` по белому списку — браузерная
+и нативная версии не расходятся. В настройках окна переключаются язык, второй ИИ,
+`modelMovement` (разрешить ли модели двигать тело) и озвучка; при `--tts none` реплики
+уходят в окно как субтитры (`via: 'subtitle'`), так что 10 000 фраз полезны и без синтезатора.
 
 ## Автономия тела: модель не ходит
 
@@ -494,17 +605,21 @@ console.log(stack.report());          // fairness, autonomy, brain.speed, knowle
 ## Тесты
 
 ```bash
-npm test          # 81 тест: 80 pass, 1 skip (живой сервер без FAIRCRAFT_MC_HOST)
+npm test          # 130 тестов: 129 pass, 1 skip (живой сервер без FAIRCRAFT_MC_HOST)
 ```
 
 ## Известные ограничения
 
 * Имена предметов зависят от версии (`log`/`planks` в 1.8, `oak_log`/`oak_planks` в 1.13+):
-  агент получает `unknown_item` с подсказкой, но сам перевод «человеческого» названия в id версии
-  остаётся на модели.
-* Имена предметов зависят от версии (`log`/`planks` в 1.8, `oak_log`/`oak_planks` в 1.13+):
   агент получает `unknown_item` с подсказкой, но перевод «человеческого» названия в id версии
-  по-прежнему делает модель.
+  остаётся на модели.
+* Голограммы и рефлексы офлайн-мозга покрыты тестами на фейковом теле (`test/offline.test.js`);
+  на реальном mineflayer-теле те же вызовы идут через `Agent.execute`, но проверку лавы и
+  сосулек вживую надо повторить на своём сервере — там физика капает иначе.
+* `electron` в контейнере не поднять (нет дисплея), а его postinstall тянет бинарник с github.com:
+  в песочнице ставьте `npm install --ignore-scripts`, а окно смотрите через `npm run ui`.
+* Архивы релизов GitHub отдаются только как `archive.zip`/`archive.tar.gz` тега: прикрепить
+  собственные ассеты (тарбол, `faircraft.tar.gz`) может только человек с правами на репозиторий.
 * Твёрдость блоков берётся из датасета, но **speed-эффекты** (efficiency, спешка, острота)
   не учитываются — оценка времени копки консервативна.
 * `nearest()` подбирает ближайший **датасет**, а не ближайшую строку в списке версий: для

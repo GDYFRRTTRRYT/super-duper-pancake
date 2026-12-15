@@ -103,6 +103,8 @@ export const CORE_TOOLS = [
         gate: ctx.gate, perception: ctx.perception,
         allowApproach: ctx.policy?.approachAllowed !== false,
         allowCrouch: true,
+        // выживание важнее прогресса: блок над лавой/под сосулькой не берём
+        riskCheck: ctx.hazards ? (b) => ctx.hazards(b) : null,
       });
       return got.collected > 0
         ? { ok: true, observation: got }

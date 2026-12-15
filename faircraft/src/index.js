@@ -18,6 +18,9 @@ import { Brain } from './brain/client.js';
 import { SecondaryMind } from './brain/secondary.js';
 import { createI18n, normalizeLanguage, LANGS, LANGUAGE_LIST } from './i18n.js';
 import { createTts, detectEngine, ENGINES, scanVoiceDir } from './tts.js';
+import { HoloMind, BLUEPRINTS, BLUEPRINT_NAMES } from './brain/holo.js';
+import { perceiveHazards, safePath, HOSTILE } from './brain/hazards.js';
+import { corpusSize, expandAll, INTENTS, line as corpusLine } from './brain/corpus.js';
 import { LogGate } from './brain/guard.js';
 import { KnowledgeBase } from './brain/memory.js';
 import { Session } from './brain/session.js';
@@ -41,6 +44,14 @@ export { openaiTransport, fetchTransport, mockStreamTransport } from './brain/tr
 export { SecondaryMind, resolveItemName, requiredTool } from './brain/secondary.js';
 export { createI18n, normalizeLanguage, LANGS, LANGUAGE_LIST } from './i18n.js';
 export { createTts, detectEngine, ENGINES, scanVoiceDir } from './tts.js';
+export { HoloMind, BLUEPRINTS, BLUEPRINT_NAMES } from './brain/holo.js';
+export { perceiveHazards, safePath, icicleThreat, lavaThreat, mobThreat, HOSTILE } from './brain/hazards.js';
+export { corpusSize, expandAll, INTENTS, line as corpusLine, thought as corpusThought } from './brain/corpus.js';
+export { PROVIDERS, findProviders, configFor } from './help/providers.js';
+export { whereCard, configGuide } from './help/guide.js';
+export { triage, TRIAGE_IDS } from './help/triage.js';
+export { doctor, doctorText } from './help/doctor.js';
+export { readHelpSite, extractText, answerFrom, decodeBody, harvestFacts, bundleForHost } from './help/site.js';
 
 /**
  * Знания по версии: все рецепты + все туториалы + поиск в интернете.
@@ -84,6 +95,10 @@ export function createStack({
   language = process.env.FAIRCRAFT_LANGUAGE ?? 'ru',
   /** озвучка: { enabled, engine: 'auto'|'openai'|'edge'|'system'|'none', voiceDir, speakModel, voiceTag } */
   tts: ttsIn = {},
+  /** голограмма мира (память + чертежи). Своя или общая с вторичным интеллектом */
+  holo = null,
+  /** показывать модели ASCII-голограмму и опасности в системном промпте */
+  hologram = true, hazardSense = true,
   policy: policyIn = {},
   mode = 'strict',
   guardOptions = {},
@@ -129,6 +144,7 @@ export function createStack({
     baseUrl: ttsIn.baseUrl, apiKey: ttsIn.apiKey, fetchImpl: ttsIn.fetchImpl, playImpl: ttsIn.playImpl,
     log: (m) => guard.once('tts', m, { level: 'log' }),
   });
+  const holoMind = holo ?? new HoloMind({});
   const kb = new KnowledgeBase({ dir: `${dir}/kb`, name: role?.kb ?? 'common' });
   const session = new Session({ dir: `${dir}/sessions`, name });
   const brain = transport ? new Brain({ transport, guard, cache: fast ? undefined : false, ...brainOptions, now: clock?.now }) : null;
@@ -153,7 +169,7 @@ export function createStack({
     name, role, bot, gate, perception, brain, kb, session, guard, tools,
     rules: rulesAll, policy, autonomy, log,
     recipes: knowledge.recipes, search: knowledge.search, tutorials: knowledge.tutorials,
-    versionInfo: knowledge.version, stream, toolsVerbose, i18n, tts,
+    versionInfo: knowledge.version, stream, toolsVerbose, i18n, tts, holo: holoMind, hologram, hazardSense,
     offlinePolicy, offlineGraceMs, idlePollMs,
   });
 
@@ -167,7 +183,10 @@ export function createStack({
     const secBrain = secTransport ? new Brain({ transport: secTransport, guard, now: clock?.now, cache: fast ? undefined : false }) : null;
     secondaryMind = new SecondaryMind({
       name: secondaryIn.name ?? `${name}-2`, agent, recipes: knowledge.recipes, brain: secBrain,
-      maxSteps: secondaryIn.maxSteps ?? 60, yieldOnRecovery: secondaryIn.yieldOnRecovery !== false,
+      maxSteps: secondaryIn.maxSteps ?? 120, yieldOnRecovery: secondaryIn.yieldOnRecovery !== false,
+      holo: holoMind, language: secondaryIn.language ?? i18n.lang,
+      hazards: secondaryIn.hazards !== false, thinkAloud: secondaryIn.thinkAloud !== false,
+      riskThreshold: secondaryIn.riskThreshold ?? 6, lookahead: secondaryIn.lookahead ?? 3,
       log: (m) => guard.once('secondary', m),
     });
     agent.secondary = secondaryMind;
@@ -185,7 +204,7 @@ export function createStack({
 
   return {
     bot, gate, perception, auditor, brain, guard, kb, session, agent, tools, knowledge, autonomy,
-    secondary: secondaryMind, i18n, tts,
+    secondary: secondaryMind, i18n, tts, holo: holoMind,
     report() {
       return {
         agent: name,
@@ -198,7 +217,8 @@ export function createStack({
         brain: brain ? { state: brain.state, calls: brain.calls, retries: brain.retries, probes: brain.probes, idleMs: brain.idleMs, outages: brain.outages.length, speed: brain.speed?.() ?? null } : 'нет LLM (только intents-слой)',
         offline: { policy: offlinePolicy, idleSpans: agent.idle.spans, idleMs: Math.round(agent.idle.ms), resumed: agent.idle.resumed },
         secondary: secondaryMind ? secondaryMind.report() : (offlinePolicy === 'secondary' ? 'выключен (secondary.enabled=false)' : 'не используется'),
-        voice: { language: i18n.lang, languageName: i18n.name, voiceTag: i18n.voiceTag, tts: tts ? tts.report() : 'выключена' },
+        voice: { language: i18n.lang, languageName: i18n.name, voiceTag: i18n.voiceTag, corpus: corpusSize(i18n.lang), tts: tts ? tts.report() : 'выключена' },
+        holo: holoMind.report(), hazards: agent.hazards?.().score ?? 0,
         knowledge: {
           version: knowledge.version?.resolved ?? version,
           requested: knowledge.version?.requested ?? version,

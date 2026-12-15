@@ -31,6 +31,7 @@ const SYS_VOICE = {
 
 import { execSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { createI18n } from './i18n.js';
 
 const exists = (binary) => {
   try { execSync(`command -v ${binary}`, { stdio: 'ignore' }); return true; } catch { return false; }
@@ -55,7 +56,8 @@ export function detectEngine({ platform = globalThis.process?.platform, env = gl
 export function createTts(opts = {}) {
   const {
     voiceDir = 'voices',
-    voiceTag = 'en-US',
+    // язык важнее тега: createTts({language:'ru'}) обязан говорить по-русски (как выбор языка в mindcraft)
+    voiceTag = opts.language ? createI18n({ language: opts.language }).voiceTag : 'en-US',
     engine = 'auto',
     speakModel = null,            // «openai/tts-1/echo» — формат как в mindcraft
     baseUrl = process.env.TTS_BASE_URL ?? process.env.LLM_BASE_URL ?? 'https://api.openai.com/v1',
@@ -77,6 +79,8 @@ export function createTts(opts = {}) {
   if (chosen === 'auto') chosen = 'none';
   if (chosen === 'openai' && !apiKey && !fetchImpl) { log(`озвучка: openai без ключа → движок выключен`); chosen = 'none'; }
 
+  const safeFile = (f) => { try { return join(voiceDir, f); } catch { return null; } };
+
   const lib = {
     path: manifestFile,
     data: loadManifest(fs, manifestFile),
@@ -96,6 +100,27 @@ export function createTts(opts = {}) {
         if (score > bestScore) { bestScore = score; best = line; }
       }
       return bestScore >= 2 ? { line: best, file: join(voiceDir, best.file) } : null;
+    },
+    /** та же логика, но без требования аудио-файла: для субтитров и_UI_ при engine=none */
+    pickText(text, { intent = null, lang = null, seed = 0 } = {}) {
+      const want = (lang ?? voiceTag ?? '').split('-')[0].toLowerCase();
+      const words = tokenize(text);
+      let best = null; let bestScore = 0;
+      for (const line of this.data.lines ?? []) {
+        let score = 0;
+        if ((line.lang ?? want) === want) score += 2; else score -= 3;
+        if (intent && (line.intent ?? []).includes(intent)) score += 3;
+        const lw = new Set(tokenize(line.text ?? ''));
+        for (const w of words) if (lw.has(w)) score += 1;
+        if (score > bestScore) { bestScore = score; best = line; }
+      }
+      if (bestScore < 2 && (this.data.lines ?? []).length) {
+        // совпадений нет — берём строку того же языка по детерминированному смещению (без повторов подряд)
+        const same = (this.data.lines ?? []).filter((l) => (l.lang ?? want) === want && l.intent?.[0] === (intent ?? l.intent?.[0]));
+        const pool = same.length ? same : (this.data.lines ?? []);
+        best = pool[Math.abs(seed) % pool.length] ?? null;
+      }
+      return best ? { line: best, file: best.file ? safeFile(best.file) : null } : null;
     },
     add(entry) {
       this.data.lines ??= [];
@@ -177,7 +202,14 @@ export function createTts(opts = {}) {
     const clean = String(text ?? '').replace(/\s+/g, ' ').trim();
     if (!clean) return { played: false, via: 'silent', reason: 'пустой текст' };
     stats.requested++;
-    if (chosen === 'none') { stats.silent++; return { played: false, via: 'silent', reason: 'озвучка выключена (engine none)' }; }
+    if (chosen === 'none') {
+      // аудио нет, но библиотека реплик есть: отдаём текст как субтитр (UI показывает, очередь не растёт)
+      const sub = lib.pickText(clean, { intent, lang, seed: stats.requested });
+      stats.silent++;
+      return sub?.line?.text
+        ? { played: false, via: 'subtitle', text: sub.line.text, line: sub.line.id, intent, reason: 'озвучка выключена (engine none)' }
+        : { played: false, via: 'silent', reason: 'озвучка выключена (engine none)' };
+    }
     if (queue.length >= maxQueue) { stats.dropped++; return { played: false, via: 'dropped', reason: `очередь полна (${maxQueue})` }; }
 
     const clip = lib.pick(clean, { intent, lang });

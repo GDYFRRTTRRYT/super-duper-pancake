@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>faircraft — агент Minecraft, который играет честно</title>
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="cube"></span>
+    <div>
+      <b>faircraft</b>
+      <small id="sub">интеграция нейросети в Minecraft Java</small>
+    </div>
+  </div>
+  <div class="chips">
+    <span class="chip" id="chip-version">версия: …</span>
+    <select id="language" class="chip sel" title="язык агента"></select>
+    <select id="tts-engine" class="chip sel" title="движок озвучки">
+      <option value="auto">озвучка: авто</option><option value="openai">openai</option>
+      <option value="edge">edge-tts</option><option value="system">системный</option><option value="none">выкл</option>
+    </select>
+    <select id="offline-policy" class="chip sel" title="что делать без мозга">
+      <option value="secondary">офлайн: второй ИИ</option><option value="idle">офлайн: молчать</option>
+      <option value="fallback">офлайн: детерминированно</option>
+    </select>
+    <span class="chip led" id="chip-brain">мозг</span>
+    <span class="chip" id="chip-risk">риск 0</span>
+  </div>
+</header>
+
+<main class="grid">
+  <!-- ── чат и цель ───────────────────────────────────────── -->
+  <section class="panel chat">
+    <h3>Чат <small id="chat-hint">enter — команда · Shift+Enter — перевод строки</small></h3>
+    <div class="log" id="log" aria-live="polite"></div>
+    <div class="quick">
+      <button data-say="!status">!status</button>
+      <button data-say="!craftables">!craftables</button>
+      <button data-say="!plan iron_pickaxe">!plan iron_pickaxe</button>
+      <button data-say="!guide diamond">!guide diamond</button>
+      <button data-say="!version">!version</button>
+      <button data-say="!recipe torch">!recipe</button>
+    </div>
+    <div class="composer">
+      <textarea id="say" rows="2" placeholder="«добудь 8 железной руды и построй нору»"></textarea>
+      <div class="row">
+        <button id="send" class="primary">Сказать</button>
+        <button id="goal">Цель целиком</button>
+        <label class="mini"><input type="number" id="max-iter" value="8" min="1" max="30" />шагов</label>
+        <button id="clear" class="ghost">очистить</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── голограмма мира / мысленная постройка ────────────── -->
+  <section class="panel holo">
+    <h3>Голограмма <small id="holo-hint">то, что агент видит и помнит (без X-ray)</small></h3>
+    <div class="holo-toolbar">
+      <div class="seg">
+        <button class="tab on" data-view="voxel">3D-voxel</button>
+        <button class="tab" data-view="ascii">срезы</button>
+        <button class="tab" data-view="blueprint">чертёж</button>
+      </div>
+      <select id="blueprint" class="chip sel"></select>
+      <label class="mini">размер <input type="number" id="bp-size" value="5" min="1" max="9" /></label>
+      <button id="bp-show">показать</button>
+      <button id="bp-build">строить по чертежу</button>
+      <label class="mini">поворот <input type="range" id="rot" min="0" max="3" step="1" value="0" /></label>
+    </div>
+    <canvas id="holo-canvas" width="640" height="420"></canvas>
+    <pre id="holo-ascii" class="ascii hidden"></pre>
+    <div class="thoughts" id="thoughts" title="мысли вслух вторичного интеллекта"></div>
+  </section>
+
+  <!-- ── правая колонка: вкладки состояний ───────────────── -->
+  <section class="panel side">
+    <div class="seg">
+      <button class="tab on" data-pane="mind">мозг + 2-й ИИ</button>
+      <button class="tab" data-pane="danger">опасности</button>
+      <button class="tab" data-pane="gate">гейт</button>
+      <button class="tab" data-pane="voice">озвучка</button>
+      <button class="tab" data-pane="help">помощь</button>
+    </div>
+
+    <div class="pane" id="pane-mind">
+      <h4>Основной мозг</h4>
+      <pre id="brain-box" class="box"></pre>
+      <h4>Второй ИИ (когда основной лёг)</h4>
+      <pre id="second-box" class="box"></pre>
+      <label class="mini row"><input type="checkbox" id="second-on" checked /> второй ИИ включён</label>
+      <label class="mini row"><input type="checkbox" id="think-on" checked /> думать вслух</label>
+      <label class="mini row"><input type="checkbox" id="haz-on" checked /> увороты от опасностей</label>
+      <h4>Инвентарь</h4>
+      <div class="inv" id="inv"></div>
+    </div>
+
+    <div class="pane hidden" id="pane-danger">
+      <h4>Что видит тело вокруг</h4>
+      <pre id="haz-box" class="box"></pre>
+      <p class="note">Сосулька/dripstone над головой, лава, обрыв, утопление, сыпучий блок, криперы, стрелки, варден, темнота. Рефлекс исполняется только легально — через тот же гейт.</p>
+      <h4>Проверить на живом примере</h4>
+      <button id="simulate-icicle">смоделировать сосульку</button>
+      <button id="simulate-creeper">подпустить крипера</button>
+      <button id="simulate-lava">лава рядом</button>
+    </div>
+
+    <div class="pane hidden" id="pane-gate">
+      <h4>Отказы и действия</h4>
+      <div class="log small" id="actions"></div>
+      <pre id="gate-box" class="box"></pre>
+    </div>
+
+    <div class="pane hidden" id="pane-voice">
+      <h4>Озвучка</h4>
+      <pre id="voice-box" class="box"></pre>
+      <div class="clips" id="clips"></div>
+      <h4>Корпус реплик</h4>
+      <p class="note" id="corpus-note"></p>
+      <button id="voice-say">озвучить последнюю мысль</button>
+    </div>
+
+    <div class="pane hidden" id="pane-help">
+      <h4>Сервис модели: где взять ключ</h4>
+      <input id="help-search" placeholder="groq / claude / ollama / локально…" />
+      <div class="prov" id="providers"></div>
+      <div class="card" id="where-card"></div>
+      <div class="row">
+        <button id="run-doctor">проверить подключение (--doctor)</button>
+        <button id="read-site">прочитать сайт разработчика</button>
+      </div>
+      <input id="site-url" placeholder="https://console.example.dev/api-keys" />
+      <pre id="doctor-box" class="box"></pre>
+      <h4>Разбор ошибки</h4>
+      <input id="triage-input" placeholder="вставь текст ошибки: 401, 429, ECONNREFUSED…" />
+      <pre id="triage-box" class="box"></pre>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <span id="foot-state">подключение…</span>
+  <span class="grow"></span>
+  <span id="foot-version"></span>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>

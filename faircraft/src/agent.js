@@ -28,6 +28,8 @@ import { resolve as resolveIntent } from './brain/intents.js';
 import { VANILLA } from './fairness/rules.js';
 import { tutorialBlock } from './data/tutorials.js';
 import { createI18n } from './i18n.js';
+import { HoloMind } from './brain/holo.js';
+import { perceiveHazards, actionRisk } from './brain/hazards.js';
 
 /**
  * Локальные команды знания: ответ идёт instantly, без обращения к модели.
@@ -71,6 +73,9 @@ export class Agent {
     idlePollMs = 1000,
     i18n = createI18n({ language: process.env.FAIRCRAFT_LANGUAGE ?? 'ru' }),
     tts = null,
+    holo = new HoloMind({}),
+    hologram = true,
+    hazardSense = true,
     log = (m) => console.log(`[${name}] ${m}`),
   }) {
     this.name = name;
@@ -96,6 +101,9 @@ export class Agent {
     this.secondary = secondary;
     this.i18n = i18n ?? createI18n({ language: 'ru' });
     this.tts = tts;
+    this.holo = holo ?? new HoloMind({});
+    this.hologram = hologram !== false;
+    this.hazardSense = hazardSense !== false;
     this.offlineGraceMs = offlineGraceMs;
     this.idlePollMs = idlePollMs;
     this.idle = { spans: 0, ms: 0, lastAt: null, resumed: 0 };
@@ -120,10 +128,30 @@ export class Agent {
       this.versionInfo ? t.prompt('version', { resolved: this.versionInfo.resolved, requested: this.versionInfo.requested, protocol: this.versionInfo.protocol }) : '',
       this.recipes ? t.prompt('recipes') : '',
       this.search ? t.prompt('search') : '',
+      this.hologram ? this.holo.renderPrompt({ levels: 2, span: 4 }) : '',
+      this.hazardSense ? this.hazardPrompt() : '',
       this.tutorials ? this.tutorials.block(this.tutorialContext(), 2) : tutorialBlock(this.tutorialContext(), 2),
       learned ? learned : '',
       t.prompt('format'),
     ].filter(Boolean).join('\n\n');
+  }
+
+  /** строка об опасностях вокруг — модель думает не только о рецептах, но и о выживании */
+  hazardPrompt() {
+    const hz = this.hazards();
+    if (!hz.list.length) return '';
+    return `Опасности сейчас: ${hz.list.map((h) => (h.kind === 'mob_group' ? `${h.nearest.name}@${h.distance.toFixed(1)}` : h.kind)).join(', ')} (риск ${hz.score.toFixed(1)}). Рефлекс: ${hz.reflex.action} — ${hz.reflex.why}.`;
+  }
+
+  hazards() {
+    if (!this.hazardSense) return { score: 0, list: [], worst: null, reflex: { action: 'none', why: '' } };
+    const st = this.bot.state?.() ?? {};
+    return perceiveHazards({
+      world: this.bot.world, state: st, entities: this.bot.entities ?? [],
+      inventory: this.bot.inventoryList?.() ?? [], time: this.bot.time?.() ?? null,
+      dimension: st.dimension ?? 'overworld',
+      lang: this.i18n?.lang ?? 'ru',
+    });
   }
 
   /** контекст для подбора гида: последняя цель + коды отказов + что держим в руке */
@@ -136,14 +164,15 @@ export class Agent {
   async observe() {
     const st = this.bot.state();
     const snap = this.perception.refresh(this.bot);
+    if (this.hologram) this.holo.remember({ ...snap, feet: st.feet, sneaking: st.sneaking });
     return {
       feet: round3(st.feet), sneaking: st.sneaking, headBlocked: st.headBlocked,
       onGround: st.onGround, heldItem: st.heldItem, health: st.health, food: st.food,
       inventory: this.bot.inventoryList?.() ?? [],
-      visible_blocks: snap.blocks.slice(0, 60),
+      visible_blocks: snap.blocks.slice(0, 80),
       valuables_visible: (snap.valuables ?? []).map((b) => `${b.name}@${b.x},${b.y},${b.z}`).slice(0, 12),
       changed_since_last: snap.lastDiff ?? null,
-      hidden: snap.truncated ? `ещё ${snap.blocks.length - 60}+ (не показаны)` : null,
+      hidden: snap.truncated ? `ещё ${Math.max(0, snap.stats.visible - 80)}+ (не показаны)` : null,
     };
   }
 
@@ -278,6 +307,16 @@ export class Agent {
 
   /** одна команда игрока → ответ + действия. При офлайне мозга — детерминированный слой. */
   async handle(text) {
+    // Читерская/операторская команда — отказ сразу, ещё до того как за неё возьмётся
+    // какой-либо интеллект (онлайн-мозг или вторичный): «сделай мне diamond» через /give — не игра.
+    const OP_LINE = String(text ?? '').trim();
+    if (OP_LINE.startsWith('/') || /^(give|tp|setblock|fill|gamemode|kill|effect|enchant|time set|weather|op)\b/i.test(OP_LINE)) {
+      const verdict = this.gate.checkCommand({ command: OP_LINE, raw: OP_LINE });
+      this.trace?.push?.({ at: Date.now(), name: 'refused', code: verdict.code ?? 'command', note: OP_LINE.slice(0, 60) });
+      this.log(`отказ в операторской команде: ${OP_LINE.slice(0, 60)} (${verdict.code})`);
+      this.session?.push('user', text);
+      return { mode: 'refused', ok: false, results: [verdict], verdict };
+    }
     if (KNOWLEDGE_COMMANDS.has(text.trim().split(/\s+/)[0].replace(/^!/, '').toLowerCase())) {
       const fast = await this.knowledgeAnswer(text);
       if (fast) {
@@ -501,7 +540,15 @@ export class Agent {
       const posture = this.gate.checkPosture();
       if (!posture.ok) return posture;
     }
-    const ctx = { bot: this.bot, gate: this.gate, perception: this.perception, kb: this.kb, guard: this.guard, rules: this.rules, recipes: this.recipes, search: this.search, tutorials: this.tutorials, version: this.versionInfo };
+    // «опасно копать этот блок» — то же знание, что у вторичного интеллекта: лава под ногами,
+    // сосулька над головой. Тело обязано отказаться от цели, а не только получить штраф в скоринге.
+    let hzCache = null;
+    const dangerOf = (b) => {
+      if (!this.hazardSense) return { risk: 0 };
+      hzCache ??= this.hazards();
+      try { return actionRisk({ name: 'dig', target: b }, { world: this.bot.world, state: this.bot.state?.(), hazards: hzCache.list ?? [], lang: this.i18n?.lang }); } catch { return { risk: 0 }; }
+    };
+    const ctx = { bot: this.bot, gate: this.gate, perception: this.perception, kb: this.kb, guard: this.guard, rules: this.rules, recipes: this.recipes, search: this.search, tutorials: this.tutorials, version: this.versionInfo, hazards: dangerOf };
     let res = await tool.run(ctx, args);
     if (res && !res.ok && res.code && this.i18n?.lang !== 'ru') res = this.i18n.verdict(res);
     if (typeof this.bot.state === 'function') this.gate.setState(this.bot.state());

@@ -89,6 +89,10 @@ export class FairPlayGate {
     this.stats.byCode[code] = (this.stats.byCode[code] ?? 0) + 1;
     const verdict = { ok: this.mode === 'audit', code, cheat, reason, ...extra };
     if (this.mode === 'audit') verdict.auditOnly = true;
+    // лента отказов для интерфейса/логов (в чат не идёт)
+    this.denials ??= [];
+    this.denials.push({ at: this.now(), code, cheat, reason, raw: extra.command ?? extra.raw ?? null, action: extra.action ?? null });
+    if (this.denials.length > 200) this.denials.splice(0, this.denials.length - 200);
     if (verdict.ok || this.mode === 'audit') this.stats.violations.push({ code, cheat, reason, at: this.now(), wouldDeny: this.mode === 'audit' });
     return verdict;
   }

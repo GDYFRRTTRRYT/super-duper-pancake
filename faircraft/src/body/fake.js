@@ -4,8 +4,15 @@
  * и цикл агента проверялись тестами без запущенного Minecraft.
  */
 
-import { SimpleWorld, key, headBlocked, eyePos } from '../fairness/world.js';
+import { SimpleWorld, key, headBlocked, eyePos, fits } from '../fairness/world.js';
 import { VANILLA, minDigTicks, HARDNESS } from '../fairness/rules.js';
+
+const EAT_MS = 1200;
+/** пищевая ценность, приблизительно ванильная */
+const FOOD_VALUE = {
+  cooked_beef: 8, beef: 3, bread: 5, apple: 4, golden_apple: 4, cooked_porkchop: 8,
+  carrot: 3, baked_potato: 6, cooked_chicken: 6, melon_slice: 2, cooked_mutton: 6,
+};
 
 export class FakeClock {
   constructor(t0 = 0) { this.t = t0; }
@@ -130,6 +137,22 @@ export function createFakeBot(opts = {}) {
       return { ok: true };
     },
 
+    /**
+     * Съесть. Еда уходит из инвентаря, сытость растёт, действие стоит времени —
+     * «бессмертия по кнопке» тут нет, и мозги обязаны сами решать, когда есть.
+     */
+    async eat(item) {
+      const have = inv.get(item) ?? 0;
+      if (have <= 0) return { ok: false, code: 'no_items', reason: `нет ${item}` };
+      const value = FOOD_VALUE[item] ?? 4;
+      clock.advance(EAT_MS);
+      inv.set(item, have - 1);
+      st.food = Math.min(20, st.food + value);
+      if (st.food >= 18) st.health = Math.min(20, st.health + 1);
+      bot.actions.push({ type: 'eat', item, ms: EAT_MS, food: st.food, health: st.health });
+      return { ok: true, food: st.food, health: st.health };
+    },
+
     /** книга рецептов версии от createStack — тогда крафт реальный, а не на четырёх строках */
     recipes: null,
     attachRecipes(book) { bot.recipes = book; return bot; },
@@ -161,25 +184,41 @@ export function createFakeBot(opts = {}) {
     async attack(entity) { bot.actions.push({ type: 'attack', entity }); return { ok: true, damage: 1 }; },
 
     /** сбор N видимых блоков: каждая копка проходит тот же гейт, что и !dig */
-    async collectVisible(itemName, count, { gate, perception, allowApproach = true } = {}) {
+    async collectVisible(itemName, count, { gate, perception, allowApproach = true, riskCheck = null } = {}) {
       let collected = 0; const blocked = [];
       const want = Number(count) || 1;
       for (let attempt = 0; attempt < 40 && collected < want; attempt++) {
-        perception.observe(bot.state());
+        // поза живая: гейт должен знать, где тело стоит СЕЙЧАС, иначе дистанция считается от прошлого кадра
+        const pose = bot.state();
+        gate?.setState?.(pose);
+        perception.observe(pose);
+        const isBad = (b) => {
+          if (!riskCheck) return false;
+          const r = riskCheck(b);
+          return Boolean(r && (r.risk ?? r) >= 7);
+        };
         const candidates = [...perception.visible.values()]
           .filter((b) => b.name === itemName || b.name.includes(itemName))
-          .map((b) => ({ ...b, d: Math.hypot(b.x + 0.5 - st.feet.x, b.y + 0.5 - st.feet.y, b.z + 0.5 - st.feet.z) }))
+          .filter((b) => !isBad(b))
+          .map((b) => ({ ...b, d: Math.hypot(b.x + 0.5 - pose.feet.x, b.y + 0.5 - pose.feet.y, b.z + 0.5 - pose.feet.z) }))
           .sort((a, b) => a.d - b.d);
-        if (!candidates.length) break;
+        if (!candidates.length) {
+          const risky = [...perception.visible.values()].filter((b) => (b.name === itemName || b.name.includes(itemName)) && isBad(b));
+          if (risky.length) { blocked.push({ pos: key(risky[0].x, risky[0].y, risky[0].z), code: 'too_dangerous', reason: riskCheck(risky[0]).why ?? 'копать опасно' }); break; }
+          break;
+        }
         const t = candidates[0];
         const v = gate.checkDig({ target: t, item: st.heldItem });
         if (!v.ok) {
           blocked.push({ pos: key(t.x, t.y, t.z), code: v.code, reason: v.reason });
           // если можно починить позой — делаем это легально
-          if (v.code === 'must_crouch') { bot.setSneaking(true); continue; }
+          if (v.code === 'must_crouch') { bot.setSneaking(true); gate?.setState?.(bot.state()); continue; }
           if (v.code === 'out_of_reach') {
             if (!allowApproach) { blocked.push({ pos: key(t.x, t.y, t.z), code: 'approach_disabled', reason: 'ходить за блоками запрещено политикой' }); break; }
-            await bot.goto({ x: t.x + 0.5, y: t.y, z: t.z + 0.5 }); continue;
+            // встать РЯДОМ с блоком, а не внутрь него: в теле игрока не должно быть твёрдой клетки
+            const stand = nearbyStand(world, st.feet, t);
+            if (!stand) { blocked.push({ pos: key(t.x, t.y, t.z), code: 'no_path', reason: 'нельзя встать рядом, чтобы копать' }); break; }
+            await bot.goto(stand); gate?.setState?.(bot.state()); continue;
           }
           break;
         }
@@ -196,6 +235,25 @@ export function createFakeBot(opts = {}) {
     events,
   };
   return bot;
+}
+
+/** ближайшая свободная клетка рядом с целью, откуда блок достижим (≤4 блока от глаз) */
+export function nearbyStand(world, feet, t, reach = 4.0) {
+  const from = { x: feet.x, z: feet.z };
+  const cands = [];
+  for (const dx of [-1, 0, 1]) for (const dz of [-1, 0, 1]) {
+    if (!dx && !dz) continue;
+    const x = t.x + 0.5 + dx; const z = t.z + 0.5 + dz;
+    const d = Math.hypot(x - from.x, z - from.z);
+    cands.push({ x, y: t.y, z, d, toward: Math.hypot(x - (t.x + 0.5), z - (t.z + 0.5)) });
+  }
+  cands.sort((a, b) => a.toward - b.toward || a.d - b.d);
+  for (const c of cands) {
+    if (Math.hypot(c.x - (t.x + 0.5), c.y + 1.62 - (t.y + 0.5), c.z - (t.z + 0.5)) > reach) continue;
+    if (!fits(world, { x: c.x, y: c.y, z: c.z }, false) && !fits(world, { x: c.x, y: c.y, z: c.z }, true)) continue;
+    return { x: c.x, y: c.y, z: c.z };
+  }
+  return null;
 }
 
 function correctTool(item, block) {

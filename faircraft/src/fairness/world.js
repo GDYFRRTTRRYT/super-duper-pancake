@@ -52,6 +52,22 @@ export class SimpleWorld {
   }
 }
 
+/** единая точка чтения блока: SimpleWorld.get / mineflayer.getBlock / map / plain object */
+export function sampleBlock(world, x, y, z) {
+  if (!world) return null;
+  const fx = Math.floor(x); const fy = Math.floor(y); const fz = Math.floor(z);
+  if (typeof world.get === 'function') { const b = world.get(fx, fy, fz); if (b) return b.name === 'air' ? b : b; }
+  if (typeof world.getBlock === 'function') { const b = world.getBlock(fx, fy, fz); if (b && b.name) return b; }
+  if (world.blocks instanceof Map) return world.blocks.get(key(fx, fy, fz)) ?? null;
+  if (world.map) return world.map[key(fx, fy, fz)] ?? null;
+  return null;
+}
+
+export function isSolidAt(world, x, y, z) {
+  const b = sampleBlock(world, x, y, z);
+  return Boolean(b && b.name !== 'air' && b.solid !== false);
+}
+
 export function playerAabb(feet, sneaking) {
   const h = sneaking ? VANILLA.player.heightSneaking : VANILLA.player.heightStanding;
   const half = VANILLA.player.width / 2;

@@ -88,13 +88,19 @@ export class Perception {
     };
   }
 
-  /** снимок для LLM: только легальные наблюдения */
-  snapshot({ limit = 220 } = {}) {
-    const blocks = [];
-    for (const b of this.visible.values()) {
-      blocks.push({ name: b.name, x: b.x, y: b.y, z: b.z });
-      if (blocks.length >= limit) break;
-    }
+  /**
+   * Снимок для LLM: только легальные наблюдения.
+   * Отсортирован от ближнего к дальнему (ценное — чуть выше по приоритету), иначе
+   * среза по лимиту «доходит» только дальний край, и агент не видит руду под ногами.
+   */
+  snapshot({ limit = 220, center = null, valuable = /_ore$|ancient_debris|glowstone|obsidian/ } = {}) {
+    const eye = center ?? (this.pose ? eyePos(this.pose.feet, this.pose.sneaking) : null);
+    const all = [...this.visible.values()].map((b) => {
+      const d = eye ? Math.hypot(b.x + 0.5 - eye.x, b.y + 0.5 - eye.y, b.z + 0.5 - eye.z) : 0;
+      return { name: b.name, x: b.x, y: b.y, z: b.z, hardness: b.hardness ?? null, dist: Math.round(d * 100) / 100, rank: valuable.test(String(b.name)) ? -25 : 0 };
+    });
+    all.sort((a, b) => (a.dist + a.rank) - (b.dist + b.rank));
+    const blocks = all.slice(0, limit).map(({ hardness, rank, ...b }) => b);
     return {
       blocks,
       truncated: this.visible.size > blocks.length,

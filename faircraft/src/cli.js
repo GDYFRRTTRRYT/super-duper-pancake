@@ -27,6 +27,52 @@ const opt = (name, def = null) => {
   return i >= 0 && args[i + 1] !== undefined ? args[i + 1] : (args.includes(`--${name}`) ? true : def);
 };
 
+/** срез мира + опасности: «покажи, что ты видишь и чего боишься» — без модели вообще */
+function smThreshold() { return 6; }
+
+async function senseMode() {
+  const { createStack } = await import('./index.js');
+  const { createFakeBot, FakeClock } = await import('./body/fake.js');
+  const { SimpleWorld } = await import('./fairness/world.js');
+  const { perceiveHazards, safePath } = await import('./brain/hazards.js');
+  const { label: L } = await import('./help/labels.js');
+  const lang = String(opt('lang', opt('language', 'ru')));
+  const world = new SimpleWorld();
+  for (let x = -2; x <= 9; x++) for (let z = -2; z <= 9; z++) world.set(x, 63, z, { name: 'stone', solid: true });
+  world.set(4, 64, 2, { name: 'iron_ore', solid: true });
+  world.set(6, 64, 2, { name: 'diamond_ore', solid: true });
+  world.set(1, 66, 1, { name: 'pointed_dripstone', solid: true });   // в стороне: не грозит
+  world.set(2, 66, 2, { name: 'dripstone_block', solid: true });     // НАД ГОЛОВОЙ — сосулька
+  world.set(2, 67, 2, { name: 'pointed_dripstone', solid: true });
+  world.set(5, 63, 2, { name: 'lava', solid: false });               // по курсу движения
+  world.set(6, 63, 2, { name: 'lava', solid: false });
+  for (let z = -2; z <= 9; z++) for (const x of [7, 8]) world.set(x, 63, z, null); // обрыв
+  const bot = createFakeBot({ world, feet: { x: 2.5, y: 64, z: 2.5 }, heldItem: 'iron_pickaxe', inventory: [{ name: 'dirt', count: 32 }, { name: 'torch', count: 4 }], clock: new FakeClock(0) });
+  bot.entities = [{ name: 'creeper', x: 3, y: 64, z: 3, health: 20 }];
+  const s = createStack({ world, bot, version: opt('version', '1.21.6'), language: opt('language', 'ru'), transport: async () => { throw new Error('нет сети (режим справки)'); }, search: false, log: () => {} });
+  const obs = await s.agent.observe();
+  if (opt('holo')) {
+    console.log(L(lang, 'holo_cells', { n: s.holo.cells.size, c: JSON.stringify(s.holo.origin) }));
+    console.log(s.holo.renderPrompt({ levels: 3, span: 7 }));
+    console.log('\nочередь стройки (чертеж shelter):');
+    const bp = s.holo.blueprint('shelter', { at: obs.feet, size: 3 });
+    const q = s.holo.buildQueue(bp, { inventory: bot.inventoryList(), recipes: s.knowledge.recipes });
+    console.log('  ' + L(lang, 'queue_line', { n: q.total, g: q.gather.map((g) => `${g.item}×${g.missing}`).join(', ') || L(lang, 'nothing'), p: q.place.length }));
+  }
+  if (opt('hazards')) {
+    const hz = perceiveHazards({ world, state: bot.state(), entities: bot.entities, time: () => 19000, inventory: bot.inventoryList(), dimension: 'overworld', lang });
+    console.log(`${L(lang, 'risk')} ${hz.score.toFixed(1)} (${L(lang, 'threshold')} ${smThreshold()}) · ${L(lang, 'worst')}: ${hz.worst?.kind ?? '—'}`);
+    console.log(`${L(lang, 'reflex')} ${hz.reflex.action} ${JSON.stringify(hz.reflex.args)} — ${hz.reflex.why}`);
+    for (const h of hz.list) console.log(`  · ${h.kind.padEnd(14)} ${h.advice}`);
+    const path = safePath(world, { x: 2, y: 64, z: 2 }, { x: 8, y: 64, z: 2 }, { hazards: hz.list, maxNodes: 6000 });
+    console.log(`\npath 2,64,2 → 8,64,2 ${L(lang, 'safe_path', { n: path.path?.length ?? 0, c: path.cost ?? '—', v: path.visited ?? 0 })}${path.ok ? '' : ' · ' + path.reason}`);
+    if (path.ok) console.log('  ' + path.path.map((c) => `${c.x},${c.z}`).join(' → '));
+    const cut = (t, n = 34) => { const x = String(t ?? ''); return x.length <= n ? x : (x.slice(0, n).replace(/\s\S*$/, '') + '…'); };
+    console.log('\n' + L(lang, 'allowed_reflexes') + ' ' + hz.list.map((h) => `${h.kind}: ${cut(h.tactic ?? h.advice)}`).join(', '));
+  }
+  return 0;
+}
+
 async function knowledgeMode() {
   const { createKnowledge } = await import('./index.js');
   const version = opt('version', 'latest');
@@ -210,8 +256,150 @@ async function real() {
   return s;
 }
 
+/**
+ * Справка по конфигурации: где на сайте разработчика лежит ключ, готовый конфиг,
+ * диагностика соединения и чтение самого сайта (устойчиво к кривой вёрстке).
+ * Всё это работает БЕЗ сети и БЕЗ модели — это ответ на «я не понимаю, что вбить в конфиг».
+ */
+async function helpMode() {
+  const lang = String(opt('lang', opt('language', 'ru')));
+  const { PROVIDERS, findProviders, configFor } = await import('./help/providers.js');
+  const { configGuide, whereCard, providerCount } = await import('./help/guide.js');
+  const { triage } = await import('./help/triage.js');
+  const { doctor, doctorText } = await import('./help/doctor.js');
+  const { label: L } = await import('./help/labels.js');
+
+  if (opt('providers')) {
+    const q = typeof opt('providers') === 'string' ? opt('providers') : '';
+    const list = q ? findProviders(q, 12) : PROVIDERS;
+    console.log(L(lang, 'providers_count', { n: providerCount() }) + (q ? L(lang, 'by_query', { q, n: list.length }) : '') + '\n');
+    for (const p of list) {
+      console.log(`${p.id.padEnd(15)} ${p.kind.padEnd(11)} ${p.offline ? L(lang, 'no_key') : L(lang, 'needs_key')}  ${p.name}`);
+      console.log(`  сайт     ${p.site}`);
+      console.log(`  где ключ ${p.path}${p.keyPage ? `  (${p.keyPage})` : ''}`);
+      console.log(`  baseUrl  ${p.baseUrl ?? '—'}${p.modelList ? `  · список моделей: ${p.modelList}` : ''}\n`);
+    }
+    if (!q) console.log(L(lang, 'next_steps'));
+    return 0;
+  }
+
+  if (opt('where')) {
+    const id = String(opt('where'));
+    const card = whereCard(id, { lang });
+    if (!card.ok) {
+      console.log(`${card.error}: ${id}`);
+      const near = findProviders(id, 6);
+      if (near.length) console.log('возможно, ты имел в виду: ' + near.map((p) => `${p.id} (${p.name})`).join(', '));
+      console.log('полный список: node src/cli.js --providers');
+      return 1;
+    }
+    console.log(L(lang, 'where_title', { name: card.name }));
+    console.log(`${L(lang, 'path')}: ${card.path}\n`);
+    (card.steps ?? []).forEach((s, i) => console.log(`  ${i + 1}. ${s}`));
+    console.log(`\n  ${L(lang, 'key_page').padEnd(18)} ${card.keyPage ?? '—'}`);
+    console.log(`  ${L(lang, 'base_url').padEnd(18)} ${card.baseUrl ?? '—'}`);
+    console.log(`  ${L(lang, 'key_env').padEnd(18)} ${card.keyEnv ?? '—'}`);
+    console.log(`  ${L(lang, 'compat').padEnd(18)} ${card.compatible ? L(lang, 'yes') : L(lang, 'no')} · ${L(lang, 'auth')}: ${card.auth ?? '—'}`);
+    if (card.modelList) console.log(`  ${L(lang, 'model_list').padEnd(18)} ${(card.baseUrl ?? '').replace(/\/$/, '')}${card.modelList}`);
+    if (card.verify) console.log(`  ${L(lang, 'verify').padEnd(18)} ${card.verify}`);
+    if (card.pricing) console.log(`  ${L(lang, 'pricing').padEnd(18)} ${card.pricing}`);
+    if (card.offline) console.log('  ' + L(lang, 'local_no_key'));
+    if ((card.pitfalls ?? []).length) { console.log('\n  ' + L(lang, 'pitfalls') + ':'); for (const t of card.pitfalls) console.log('   ! ' + t); }
+    console.log('\n' + L(lang, 'ready_profile', { id }));
+    console.log(L(lang, 'check_cmd', { id }));
+    return 0;
+  }
+
+  if (opt('config-show')) {
+    const id = String(opt('config-show'));
+    const cfg = configFor(id, { model: typeof opt('model') === 'string' ? opt('model') : undefined, name: String(opt('username', 'andy')), language: lang, key: typeof opt('key') === 'string' ? opt('key') : undefined });
+    console.log(L(lang, 'profile_hint'));
+    console.log(JSON.stringify(cfg, null, 2));
+    return 0;
+  }
+
+  if (opt('doctor')) {
+    const id = String(opt('doctor'));
+    const known = PROVIDERS.some((p) => p.id === id.toLowerCase());
+    const r = await doctor({
+      provider: known ? id : null, baseUrl: known ? undefined : id,
+      apiKey: typeof opt('key') === 'string' ? opt('key') : process.env.LLM_API_KEY,
+      model: typeof opt('model') === 'string' ? opt('model') : undefined,
+      lang, timeoutMs: Number(opt('timeout', 8000)) || 8000,
+    });
+    console.log(doctorText(r, { lang }));
+    return r.ok ? 0 : 2;
+  }
+
+  if (opt('site')) {
+    const url = String(opt('site'));
+    if (opt('offline-help')) {
+      console.log(L(lang, 'offline_help') + '\n');
+      console.log(configGuide({ lang }).split('\n').filter((l) => /^\s*(### |faircraft|baseUrl|"apiKey")/.test(l)).slice(0, 60).join('\n'));
+      const near = findProviders(url.replace(/^https?:\/\//, '').split('/')[0], 4);
+      for (const p of near) console.log(`\n${p.name} → ${p.path}`);
+      return 0;
+    }
+    const { readHelpSite, bundleForHost } = await import('./help/site.js');
+    const r = await readHelpSite({
+      url, query: String(opt('query', 'api key base url token endpoint model')),
+      cacheDir: '.faircraft/help-cache',
+      lang,
+      bundle: (u) => bundleForHost(new URL(u).hostname.replace(/^www\./, ''), PROVIDERS, { lang }),
+    });
+    const via = { live: L(lang, 'site_live'), cache: L(lang, 'site_cache'), bundle: L(lang, 'site_bundle'), offline: L(lang, 'site_offline') }[r.via] ?? r.via;
+    console.log(`${via} · ${r.url ?? url}${r.chars ? ` · ${L(lang, 'site_chars', { n: r.chars })}` : ''}${r.ageMs ? ` · ${L(lang, 'site_cached_age', { m: Math.round(r.ageMs / 60000) })}` : ''}`);
+    for (const n of r.notes ?? []) console.log('  ! ' + n);
+    if ((r.passages ?? []).length) {
+      console.log('\n' + L(lang, 'found'));
+      r.passages.forEach((p, i) => console.log(`  ${i + 1}. ${p.text}`));
+    }
+    const f = r.facts ?? {};
+    if (f.baseUrls?.length) console.log('\n' + L(lang, 'f_base') + ': ' + f.baseUrls.slice(0, 4).join(', '));
+    if (f.keyPages?.length) console.log(L(lang, 'f_keys') + ': ' + f.keyPages.slice(0, 4).join(', '));
+    if (f.paths?.length) console.log(L(lang, 'f_paths') + ': ' + f.paths.slice(0, 8).join(', '));
+    if (f.modelIds?.length) console.log(L(lang, 'f_models') + ': ' + f.modelIds.slice(0, 8).join(', '));
+    if (r.confidence != null) console.log(`\n${L(lang, 'confidence')}: ${Math.round(r.confidence * 100)}%${r.confidence < 0.4 ? ' — ' + L(lang, 'low_conf') : ''}`);
+    return r.ok ? 0 : 2;
+  }
+
+  if (opt('triage')) {
+    const msg = String(opt('triage')) === '-' ? readFileSync(0, 'utf8') : String(opt('triage'));
+    const r = triage(msg, { lang });
+    if (!(r.matches ?? []).length) { console.log(r.hint ?? L(lang, 'not_recognized')); return 1; }
+    console.log(`${L(lang, 'looks_like')}: ${r.matches.map((m) => m.id).join(', ')}${r.http ? ` (HTTP ${r.http})` : ''}\n`);
+    for (const m of r.matches) {
+      console.log(`✗ ${m.title}${m.who ? ` — ${m.who}` : ''}`);
+      console.log(`  ${L(lang, 'why')}: ${m.why}`);
+      console.log(`  ${L(lang, 'do')}: ` + m.do.join(' → '));
+      if (m.evidence) console.log(`  ${L(lang, 'evidence')}: ` + m.evidence);
+      console.log('');
+    }
+    console.log(L(lang, 'check_conn'));
+    return 0;
+  }
+
+  if (opt('help-config')) {
+    const guide = configGuide({ lang });
+    if (opt('out')) {
+      const file = String(opt('out'));
+      const { writeFileSync } = await import('node:fs');
+      writeFileSync(file, guide + '\n');
+      console.log(L(lang, 'saved', { file, n: guide.length }));
+      return 0;
+    }
+    console.log(guide);
+    return 0;
+  }
+  return null;
+}
+
 const onlyAudit = args.includes('--audit-only');
-if (opt('recipes') || opt('plan') || opt('knowledge') || opt('guide') || opt('search')) {
+if (opt('holo') || opt('hazards')) {
+  process.exitCode = (await senseMode()) ?? 0;
+} else if (opt('providers') || opt('where') || opt('config-show') || opt('doctor') || opt('site') || opt('triage') || opt('help-config')) {
+  process.exitCode = (await helpMode()) ?? 0;
+} else if (opt('recipes') || opt('plan') || opt('knowledge') || opt('guide') || opt('search')) {
   await knowledgeMode();
 } else if (args.includes('--demo')) {
   const s = await demo();
@@ -225,4 +413,8 @@ if (opt('recipes') || opt('plan') || opt('knowledge') || opt('guide') || opt('se
   console.log('       реплики: npm run voices:make (синтез) · npm run voices:import (чужие файлы из voices/inbox/) · npm run voices:list');
   console.log('       офлайн: --offline secondary|idle|fallback | --secondary-off | --secondary-model qwen2.5-coder:7b --secondary-base http://127.0.0.1:11434/v1');
   console.log('       автономия: --autonomy-off | --movements visible-only|free | --approach-limit 24 | --no-automine | --allow-model-movement');
+  console.log('       конфиг модели: --providers [запрос] | --where <id> | --config-show <id> [--model m] [--key k] | --doctor <id|url> [--timeout 8000] | --triage "<текст ошибки>" | --help-config [--lang ru|en|de|uk|tr] [--out docs/HELP.md]');
+  console.log('       сайт разработчика: --site <url> [--query "api key base url"] [--offline-help] [--no-network]  ·  кэш в .faircraft/help-cache');
+  console.log('       интерфейс: npm run ui (браузер) | npm run ui:electron (окно Electron)');
+  console.log('       голограмма/опасности: --holo (срез мира глазами агента) | --hazards (что опасно прямо сейчас)');
 }

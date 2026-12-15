@@ -45,6 +45,115 @@ if (!ENGINES[engine] && engine !== 'dry') {
   process.exit(1);
 }
 
+/**
+ * --corpus:.materialize тысячи реплик из генератора src/brain/corpus.js.
+ * Реплики не «выдуманы»: это те же шаблоны, которыми вторичный интеллект думает вслух,
+ * поэтому фразы из библиотеки звучат так же, как поведение агента в игре.
+ *
+ *   node scripts/make-voices.js --corpus --total 10000
+ *   node scripts/make-voices.js --corpus --langs ru,en --total 6000 --max-kb 4000
+ *   node scripts/make-voices.js --corpus --engine edge   # и сразу синтезировать аудио
+ */
+if (opt('corpus')) {
+  const { expandAll, corpusSize, INTENTS } = await import('../src/brain/corpus.js');
+  const total = Math.max(100, Number(opt('total', 10000)) || 10000);
+  const maxKb = Math.max(64, Number(opt('max-kb', 9000)) || 9000);
+  const langsWanted = String(opt('langs', 'ru,en,de,uk,tr')).split(',').map((l) => normalizeLanguage(l.trim(), 'en'));
+  const pools = Object.fromEntries(langsWanted.map((l) => [l, corpusSize(l)]));
+  const poolSum = Object.values(pools).reduce((a, b) => a + b, 0) || 1;
+  const synth = engine !== 'dry' && engine !== 'none' && ENGINES[engine];
+
+  const sum = (m) => [...m.values()].reduce((a, b) => a + b, 0);
+  const build = (scale) => langsWanted.map((lang) => {
+    const want = Math.max(1, Math.round(total * (pools[lang] / poolSum) * scale));
+    const buckets = INTENTS.map((intent) => ({ intent, lines: expandAll(lang, intent, { cap: 1e6 }) }));
+    const avail = buckets.reduce((a, b) => a + b.lines.length, 0);
+    const take = Math.min(want, avail);
+    // пропорционально размеру пула интенции, остатки — кругово: так «10 000 реплик»
+    // означают ровно 10 000 записей, а не «по 1000 на интенцию, сколько есть»
+    const counts = new Map(); const frac = [];
+    for (const b of buckets) {
+      const exact = take * (b.lines.length / Math.max(1, avail));
+      const n = Math.min(b.lines.length, Math.floor(exact));
+      counts.set(b.intent, n); frac.push({ intent: b.intent, rest: exact - n });
+    }
+    for (const f of frac.sort((a, b) => b.rest - a.rest)) {
+      if (sum(counts) >= take) break;
+      const b = buckets.find((x) => x.intent === f.intent);
+      if (counts.get(b.intent) < b.lines.length) counts.set(b.intent, counts.get(b.intent) + 1);
+    }
+    const out = [];
+    for (const b of buckets) for (const t of b.lines.slice(0, counts.get(b.intent))) out.push({ text: t, intent: b.intent });
+    let round = 0;
+    while (out.length < take) {
+      let grew = false;
+      for (const b of buckets) {
+        if (out.length >= take) break;
+        const at = counts.get(b.intent) + round;
+        if (at < b.lines.length) { out.push({ text: b.lines[at], intent: b.intent }); counts.set(b.intent, at + 1); grew = true; }
+      }
+      round++; if (!grew) break;
+    }
+    return { lang, lines: out.map((l, i) => ({ id: `${lang}-${l.intent}-${String(i + 1).padStart(4, '0')}`, text: l.text, intent: l.intent, lang })) };
+  });
+
+  let scale = 1; let parts = build(scale); let bytes = 0;
+  for (let tryN = 0; tryN < 8; tryN++) {
+    bytes = JSON.stringify(parts).length;
+    if (bytes <= maxKb * 1024) break;
+    scale = Math.max(0.02, scale * (maxKb * 1024) / bytes * 0.92);
+    parts = build(scale);
+  }
+
+  phrases.version = 2;
+  phrases.corpus ??= {};
+  phrases.corpusNote = 'сгенерировано из src/brain/corpus.js: node scripts/make-voices.js --corpus --total 10000';
+  for (const { lang, lines } of parts) phrases.corpus[lang] = lines.map((l) => ({ id: l.id, text: l.text, intent: l.intent }));
+  writeFileSync(phrasesFile, JSON.stringify(phrases, null, 2) + '\n');
+
+  const manifestFilePre = join(voiceDir, 'manifest.json');
+  const mf = existsSync(manifestFilePre) ? JSON.parse(readFileSync(manifestFilePre, 'utf8')) : { version: 2, lines: [] };
+  // предыдущие генерации (--corpus) заменяем целиком, руками написанные/импортированные оставляем
+  const handwritten = (mf.lines ?? []).filter((l) => !String(l.by ?? '').startsWith('corpus') && l.by !== 'planned');
+  const corpusLines = [];
+  let synthesized = 0;
+  for (const { lang, lines } of parts) {
+    const i18n = createI18n({ language: lang });
+    for (const l of lines) {
+      const entry = {
+        id: l.id, lang, voiceTag: i18n.voiceTag, text: l.text, intent: [l.intent],
+        emotion: l.intent === 'danger' || l.intent === 'dodge' ? 'alert' : l.intent === 'done' ? 'pleased' : 'neutral',
+        file: `${lang}/${l.id}.${ext}`, by: `corpus:${engine}`,
+      };
+      if (synth) {
+        try {
+          const tts = ttsByLang.get(lang) ?? createTts({ voiceDir, language: lang, voiceTag: i18n.voiceTag, engine, speakModel: opt('speak-model', null) });
+          ttsByLang.set(lang, tts);
+          const r = await tts.synth(l.text, { id: l.id, intent: l.intent, force });
+          entry.rendered = Boolean(r?.ok); if (r?.ok) synthesized++;
+        } catch { entry.rendered = false; }
+      }
+      corpusLines.push(entry);
+    }
+  }
+  mf.version = 2;
+  mf.lines = [...handwritten, ...corpusLines];
+  mf.updatedAt = new Date().toISOString();
+  mf.engines = Object.fromEntries(Object.entries(ENGINES).map(([k, v]) => [k, v.needs]));
+  mf.corpus = {
+    requested: total, written: corpusLines.length, scale: Math.round(scale * 100) / 100,
+    perLang: Object.fromEntries(parts.map((p) => [p.lang, p.lines.length])),
+    pools, poolTotal: poolSum, sizeKb: Math.round(JSON.stringify(mf).length / 1024), synthesized,
+    generator: 'src/brain/corpus.js · intents: ' + INTENTS.join(', '),
+  };
+  writeFileSync(manifestFilePre, JSON.stringify(mf, null, 1) + '\n');
+  console.log(`реплик: ${corpusLines.length} из запрошенных ${total} (${Math.round(scale * 100)}% плана, лимит ${maxKb} КБ, файл ${mf.corpus.sizeKb} КБ, пул ${poolSum})`);
+  for (const [lang, n] of Object.entries(mf.corpus.perLang)) console.log(`  ${lang}: ${n} (пул ${pools[lang]})`);
+  console.log(synth ? `синтезировано аудио: ${synthesized} движком ${engine}` : `аudio не синтезировано (движок ${engine}); готовь аудио: node scripts/make-voices.js --corpus --engine edge --total ${total}`);
+  console.log(`файлы: ${phrasesFile} · ${manifestFilePre}`);
+  process.exit(0);
+}
+
 const manifestFile = join(voiceDir, 'manifest.json');
 const manifest = existsSync(manifestFile) ? JSON.parse(readFileSync(manifestFile, 'utf8')) : { version: 1, lines: [] };
 manifest.lines ??= [];
